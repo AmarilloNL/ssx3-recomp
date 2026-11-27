@@ -40,6 +40,8 @@
 
 /* xboxrecomp runtime headers */
 #include <xbox/xboxrecomp.h>
+#include <mmsystem.h>   /* timeBeginPeriod (profiler) */
+extern int recomp_dispatch_init(void);
 
 /*
  * If xboxrecomp.h is not an umbrella header in your setup, include
@@ -294,6 +296,136 @@ static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
  * cannot give for a thread spinning without kernel calls. */
 static HANDLE g_main_thread;
 
+/* ── Profiler (SSX3_PROFILE=N, SSX3_PROFILE_DELAY=S) ─────────────
+ *
+ * Repeatedly: waits S seconds (default 20), samples every other thread's
+ * instruction pointer once a millisecond for N seconds, then prints each
+ * thread's share and its hottest functions by name. Generated functions are symbols, so this
+ * names the guest code too. */
+#include <tlhelp32.h>
+
+typedef struct { DWORD tid; DWORD64 rip; } ProfSample;
+
+static int prof_cmp(const void *a, const void *b)
+{
+    const ProfSample *x = a, *y = b;
+    if (x->tid != y->tid) return x->tid < y->tid ? -1 : 1;
+    return x->rip < y->rip ? -1 : x->rip > y->rip;
+}
+
+typedef struct { DWORD tid; DWORD64 sym; unsigned n; char name[96]; } ProfHit;
+
+static int prof_hit_cmp(const void *a, const void *b)
+{
+    const ProfHit *x = a, *y = b;
+    if (x->tid != y->tid) return x->tid < y->tid ? -1 : 1;
+    return (int)y->n - (int)x->n;
+}
+
+static DWORD WINAPI profiler(LPVOID param)
+{
+    enum { MAX_THREADS = 64, MAX_SAMPLES = 4 << 20 };
+    const char *ds = getenv("SSX3_PROFILE_DELAY");
+    DWORD secs = (DWORD)(uintptr_t)param;
+    ProfSample *s = malloc(sizeof(*s) * MAX_SAMPLES);
+    ProfHit *hits;
+    HANDLE th[MAX_THREADS];
+    DWORD tids[MAX_THREADS];
+    int nth = 0, i, nhits = 0;
+    size_t n = 0, k;
+    ULONGLONG end, refresh = 0;
+    HANDLE proc = GetCurrentProcess();
+
+    if (!s) return 0;
+    for (;;) {   /* one window every delay + N seconds */
+    n = 0;
+    nhits = 0;
+    Sleep((ds ? (DWORD)atoi(ds) : 20) * 1000);
+    fprintf(stderr, "[PROFILE] t=%llu s: sampling all threads for %lu s\n",
+            GetTickCount64() / 1000, (unsigned long)secs);
+    timeBeginPeriod(1);
+    end = GetTickCount64() + secs * 1000ull;
+    while (GetTickCount64() < end && n < MAX_SAMPLES - MAX_THREADS) {
+        if (GetTickCount64() >= refresh) {      /* pick up new threads */
+            HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+            THREADENTRY32 te;
+            te.dwSize = sizeof(te);
+            for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
+                int j;
+                if (te.th32OwnerProcessID != GetCurrentProcessId() ||
+                    te.th32ThreadID == GetCurrentThreadId() || nth == MAX_THREADS)
+                    continue;
+                for (j = 0; j < nth && tids[j] != te.th32ThreadID; j++) {}
+                if (j < nth) continue;
+                th[nth] = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT |
+                                     THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID);
+                if (th[nth]) tids[nth++] = te.th32ThreadID;
+            }
+            CloseHandle(snap);
+            refresh = GetTickCount64() + 500;
+        }
+        for (i = 0; i < nth; i++) {
+            CONTEXT ctx;
+            if (SuspendThread(th[i]) == (DWORD)-1) continue;
+            ctx.ContextFlags = CONTEXT_CONTROL;
+            if (GetThreadContext(th[i], &ctx)) {
+                s[n].tid = tids[i];
+                s[n].rip = ctx.Rip;
+                n++;
+            }
+            ResumeThread(th[i]);
+        }
+        Sleep(1);
+    }
+    timeEndPeriod(1);
+
+    /* Resolve each sample to its function, count per (thread, function). */
+    qsort(s, n, sizeof(*s), prof_cmp);
+    hits = calloc(n ? n : 1, sizeof(*hits));
+    for (k = 0; k < n; k++) {
+        char buf[sizeof(SYMBOL_INFO) + 256];
+        SYMBOL_INFO *sym = (SYMBOL_INFO *)buf;
+        DWORD64 disp = 0, at = s[k].rip;
+        memset(buf, 0, sizeof(buf));
+        sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+        sym->MaxNameLen = 255;
+        if (SymFromAddr(proc, s[k].rip, &disp, sym))
+            at = sym->Address;
+        else
+            strcpy(sym->Name, "?");
+        if (nhits && hits[nhits - 1].tid == s[k].tid && hits[nhits - 1].sym == at) {
+            hits[nhits - 1].n++;
+            continue;
+        }
+        for (i = nhits - 1; i >= 0 && hits[i].tid == s[k].tid; i--)
+            if (hits[i].sym == at) break;
+        if (i >= 0 && hits[i].tid == s[k].tid && hits[i].sym == at) {
+            hits[i].n++;
+            continue;
+        }
+        hits[nhits].tid = s[k].tid;
+        hits[nhits].sym = at;
+        hits[nhits].n = 1;
+        snprintf(hits[nhits].name, sizeof(hits[nhits].name), "%s", sym->Name);
+        nhits++;
+    }
+    qsort(hits, nhits, sizeof(*hits), prof_hit_cmp);
+    for (i = 0; i < nhits; ) {
+        DWORD tid = hits[i].tid;
+        unsigned total = 0, shown = 0;
+        int j;
+        for (j = i; j < nhits && hits[j].tid == tid; j++) total += hits[j].n;
+        fprintf(stderr, "[PROFILE] thread %lu: %u samples\n", (unsigned long)tid, total);
+        for (j = i; j < nhits && hits[j].tid == tid; j++)
+            if (shown++ < 12)
+                fprintf(stderr, "  %5.1f%%  %s\n", 100.0 * hits[j].n / total, hits[j].name);
+        i = j;
+    }
+    fflush(stderr);
+    free(hits);
+    }
+}
+
 static DWORD WINAPI hang_sampler(LPVOID param)
 {
     DWORD ms = (DWORD)(uintptr_t)param;
@@ -347,6 +479,70 @@ static DWORD WINAPI hang_sampler(LPVOID param)
                         (unsigned long long)f.AddrPC.Offset);
         }
         ResumeThread(g_main_thread);
+    }
+}
+
+/* ── Keys from the Vulkan renderer's window ──────────────────
+ *
+ * The renderer reports SDL scancodes, which are USB HID usage IDs, and -1
+ * when the window loses focus. The toolkit's keyboard pad takes Windows
+ * virtual-key codes; modifiers set both the generic and the side-specific
+ * code, as its Win32 window does. */
+extern void xbox_InputKeySet(int vk, int down);
+extern void xbox_InputKeysClear(void);
+
+static int hid_usage_to_vk(int u)
+{
+    static const unsigned char misc[] = {         /* HID 0x28 .. 0x38 */
+        VK_RETURN, VK_ESCAPE, VK_BACK, VK_TAB, VK_SPACE, VK_OEM_MINUS,
+        VK_OEM_PLUS, VK_OEM_4, VK_OEM_6, VK_OEM_5, 0, VK_OEM_1, VK_OEM_7,
+        VK_OEM_3, VK_OEM_COMMA, VK_OEM_PERIOD, VK_OEM_2
+    };
+    static const unsigned char nav[] = {          /* HID 0x46 .. 0x52 */
+        VK_SNAPSHOT, VK_SCROLL, VK_PAUSE, VK_INSERT, VK_HOME, VK_PRIOR,
+        VK_DELETE, VK_END, VK_NEXT, VK_RIGHT, VK_LEFT, VK_DOWN, VK_UP
+    };
+    static const unsigned char pad[] = {          /* HID 0x54 .. 0x63 */
+        VK_DIVIDE, VK_MULTIPLY, VK_SUBTRACT, VK_ADD, VK_RETURN,
+        VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5,
+        VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD8, VK_NUMPAD9, VK_NUMPAD0, VK_DECIMAL
+    };
+
+    if (u >= 0x04 && u <= 0x1D) return 'A' + (u - 0x04);
+    if (u >= 0x1E && u <= 0x26) return '1' + (u - 0x1E);
+    if (u == 0x27) return '0';
+    if (u >= 0x28 && u <= 0x38) return misc[u - 0x28];
+    if (u == 0x39) return VK_CAPITAL;
+    if (u >= 0x3A && u <= 0x45) return VK_F1 + (u - 0x3A);
+    if (u >= 0x46 && u <= 0x52) return nav[u - 0x46];
+    if (u >= 0x54 && u <= 0x63) return pad[u - 0x54];
+    switch (u) {
+    case 0xE0: return VK_LCONTROL;
+    case 0xE1: return VK_LSHIFT;
+    case 0xE2: return VK_LMENU;
+    case 0xE4: return VK_RCONTROL;
+    case 0xE5: return VK_RSHIFT;
+    case 0xE6: return VK_RMENU;
+    }
+    return 0;
+}
+
+static void ssx3_vk_key_event(int scancode, int down)
+{
+    int vk;
+
+    if (scancode < 0) {
+        xbox_InputKeysClear();
+        return;
+    }
+    vk = hid_usage_to_vk(scancode);
+    if (!vk)
+        return;
+    xbox_InputKeySet(vk, down);
+    switch (vk) {
+    case VK_LSHIFT: case VK_RSHIFT:     xbox_InputKeySet(VK_SHIFT, down); break;
+    case VK_LCONTROL: case VK_RCONTROL: xbox_InputKeySet(VK_CONTROL, down); break;
+    case VK_LMENU: case VK_RMENU:       xbox_InputKeySet(VK_MENU, down); break;
     }
 }
 
@@ -481,6 +677,25 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
      * does nothing while appearing to be set. */
     xbox_WatchdogStart();
 
+    /* The Vulkan renderer (toolkit src/nv2a_vk) takes every batch the
+     * pushbuffer executor decodes. SSX3_RENDERER=cpu keeps the toolkit's
+     * software rasteriser instead (bring-up comparisons). */
+    {
+        extern void nv2a_vk_install(void);
+        extern void nv2a_vk_set_key_handler(void (*fn)(int scancode, int down));
+        const char *pb = getenv("RECOMP_PB_EXEC");
+        const char *r = getenv("SSX3_RENDERER");
+        if (pb && *pb && *pb != '0' && !(r && !strcmp(r, "cpu"))) {
+            nv2a_vk_set_key_handler(ssx3_vk_key_event);
+            nv2a_vk_install();
+        }
+    }
+
+    {
+        const char *p = getenv("SSX3_PROFILE");
+        if (p && atoi(p) > 0)
+            CreateThread(NULL, 0, profiler, (LPVOID)(uintptr_t)atoi(p), 0, NULL);
+    }
     {
         const char *s = getenv("SSX3_SAMPLE_SECS");
         if (s && atoi(s) > 0 &&

@@ -35,6 +35,12 @@ set(XBOXRECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/xboxrecomp" CACHE PATH
 
 # Add xboxrecomp as a subdirectory -- this builds all 6 runtime libraries
 # and provides the 'xboxrecomp' umbrella target to link against.
+# The Vulkan renderer (toolkit src/nv2a_vk): SDL3 for its window, glslang from
+# the Vulkan SDK to compile its shaders at run time.
+set(XBOXRECOMP_VULKAN ON CACHE BOOL "" FORCE)
+set(SSX3_SDL3_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/deps/SDL3-3.4.20" CACHE PATH "SDL3 VC development package")
+list(APPEND CMAKE_PREFIX_PATH "${SSX3_SDL3_DIR}/cmake")
+
 add_subdirectory(${XBOXRECOMP_DIR} ${CMAKE_BINARY_DIR}/xboxrecomp)
 
 # ── Recompiled game executable ──────────────────────────────────
@@ -98,6 +104,10 @@ if(MSVC)
     )
     # The generated code files can be very large. Increase object file section limit.
     target_compile_options(${PROJECT_NAME} PRIVATE /bigobj)
+    # SDL3.dll next to the exe (the renderer's window).
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${SSX3_SDL3_DIR}/lib/x64/SDL3.dll" "$<TARGET_FILE_DIR:${PROJECT_NAME}>")
 endif()
 
 # ── Game-specific additions ─────────────────────────────────────

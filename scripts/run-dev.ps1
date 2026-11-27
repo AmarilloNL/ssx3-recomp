@@ -3,7 +3,7 @@
 #   scripts\run-dev.ps1 -Seconds 30 RECOMP_FB_WINDOW=1
 param([int]$Seconds = 30, [Parameter(ValueFromRemainingArguments)] [string[]]$Env)
 
-$dir = Join-Path $PSScriptRoot '..\build\Release'
+$dir = Join-Path $PSScriptRoot '..\build'
 $vars = [ordered]@{
     RECOMP_PB_EXEC        = '1'
     RECOMP_VBLANK         = 'paced'

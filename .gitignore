@@ -7,3 +7,4 @@ src/recomp/gen/
 recomp.log
 build-*.log
 build.log
+build-msvc/

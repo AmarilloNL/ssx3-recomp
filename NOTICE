@@ -1,12 +1,40 @@
 SSX 3 PC port -- third-party notices
 
-src/main.c, src/recomp_manual.c and CMakeLists.txt started from the
-templates/new-game files of xboxrecomp (https://github.com/sp00nznet/xboxrecomp),
-MIT License, Copyright (c) 2026 sp00nz.
-
-The xboxrecomp toolkit is built from source and linked into the game. Its
-xbox_apu and xbox_nv2a modules contain code from xemu, licensed LGPL-2.1+;
-see tools/xboxrecomp/LICENSES and NOTICE in that project.
-
 No game code or game data is part of this repository. You need your own
 copy of SSX 3 (PAL, original Xbox).
+
+Toolkit
+-------
+xboxrecomp (https://github.com/sp00nznet/xboxrecomp), MIT License,
+Copyright (c) 2026 sp00nz. Built from source at v0.18.0 with this port's
+changes applied (patches/xboxrecomp-v0.18.0-ssx3.patch).
+src/main.c, src/recomp_manual.c and CMakeLists.txt started from its
+templates/new-game files.
+
+Vulkan renderer
+---------------
+xboxrecomp-vulkan (https://github.com/almost-drowned-rat/xboxrecomp-vulkan),
+MIT License, Copyright (c) 2026 sp00nz: src/nv2a_vk, src/nv2a_gl and the raw
+batch interface of the pushbuffer executor, ported onto xboxrecomp v0.18.0.
+That fork credits the renderer to antoxa2584x/burnout3-sw (MIT).
+  - third_party/smaa: SMAA, MIT, Copyright (C) 2013 Jorge Jimenez,
+    Jose I. Echevarria, Belen Masia, Fernando Navarro, Diego Gutierrez.
+  - third_party/librashader: librashader's C header, MIT. The library itself
+    is not linked or shipped.
+
+LGPL-2.1-or-later (xemu)
+------------------------
+The toolkit's xbox_apu and xbox_nv2a modules and src/nv2a_gl/gl_vsh_ff.c
+contain code from xemu (https://github.com/xemu-project/xemu), licensed
+LGPL-2.1-or-later; see tools/xboxrecomp/LICENSES and that project's NOTICE.
+The complete source of this port is published, so it can be rebuilt against
+modified versions of those files.
+
+Libraries
+---------
+  - SDL3 (https://libsdl.org), zlib License, Copyright (C) 1997-2026
+    Sam Lantinga. Shipped as SDL3.dll.
+  - glslang and SPIRV-Tools from the LunarG Vulkan SDK, linked statically:
+    glslang is BSD-3-Clause / MIT / Apache-2.0 (Khronos Group and others),
+    SPIRV-Tools Apache-2.0 (Khronos Group). Their licence texts are in the
+    Vulkan SDK's Licenses folder and will ship with releases.
