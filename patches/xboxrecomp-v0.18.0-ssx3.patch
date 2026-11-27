@@ -529,10 +529,27 @@ index c2616e8..b7f8f29 100644
 +
  #endif /* XBOX_KERNEL_H */
 diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
-index b6e73e0..a43f58e 100644
+index b6e73e0..60834db 100644
 --- a/src/kernel/kernel_bridge.c
 +++ b/src/kernel/kernel_bridge.c
-@@ -10928,7 +10928,15 @@ static void kernel_thunk_dispatch_body(void)
+@@ -4769,7 +4769,15 @@ static void bridge_NtReadFile(void)
+     /* What a read actually delivered. A decoder that rejects its input cannot
+      * say whether the bytes were wrong or the read was, and the two look
+      * identical from inside the title -- the first bytes settle it. */
+-    {
++    /* RECOMP_READ_LOG=1. Off by default: a line and an fflush per read on
++     * the title's streaming thread, and SSX 3 streams its 25 fps intro in
++     * 8 KB reads -- ~90 a second. */
++    static int read_log = -1;
++    if (read_log < 0) {
++        const char *e = getenv("RECOMP_READ_LOG");
++        read_log = e && *e == '1';
++    }
++    if (read_log) {
+         const uint8_t *p = (const uint8_t *)XBOX_TO_NATIVE(buffer_va);
+         uint32_t got = (uint32_t)ios.Information;
+         /* The offset matters as much as the length. A title streaming a pack
+@@ -10928,7 +10936,15 @@ static void kernel_thunk_dispatch_body(void)
          fflush(stderr);
      }
  
@@ -549,7 +566,7 @@ index b6e73e0..a43f58e 100644
          static DWORD last_summary_tick = 0;
          DWORD now = GetTickCount();
          if (last_summary_tick == 0) last_summary_tick = now;
-@@ -11285,3 +11293,65 @@ void xbox_kernel_bridge_init(void)
+@@ -11285,3 +11301,65 @@ void xbox_kernel_bridge_init(void)
              KERNEL_VA_BASE, KERNEL_VA_BASE + (resolved - 1) * 4);
  
  }
