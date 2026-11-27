@@ -229,8 +229,11 @@ static void ssx3_sync_gpu_semaphore(void)
 
 /* D3D BlockOnTime(fence, flags): waits until the GPU semaphore reaches fence. */
 extern void sub_00234BE0_gen(void);
+extern __declspec(thread) uint32_t g_esp;
+volatile uint32_t g_ssx3_last_fence;    /* read by the hang sampler in main.c */
 void sub_00234BE0(void)
 {
     ssx3_sync_gpu_semaphore();
+    g_ssx3_last_fence = SSX3_MEM32(g_esp + 4);  /* [esp] = return address */
     sub_00234BE0_gen();
 }

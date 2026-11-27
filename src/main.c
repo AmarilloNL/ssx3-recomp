@@ -317,7 +317,16 @@ static DWORD WINAPI hang_sampler(LPVOID param)
         f.AddrPC.Offset = ctx.Rip;    f.AddrPC.Mode = AddrModeFlat;
         f.AddrFrame.Offset = ctx.Rbp; f.AddrFrame.Mode = AddrModeFlat;
         f.AddrStack.Offset = ctx.Rsp; f.AddrStack.Mode = AddrModeFlat;
-        fprintf(stderr, "[SAMPLE] main thread:\n");  /* g_esp is TLS: not readable here */
+        {   /* D3D fence state (see recomp_manual.c). */
+            extern volatile uint32_t g_ssx3_last_fence;
+            const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
+            uint32_t dev = *(const uint32_t *)(m + 0x0024B0D8u);
+            uint32_t sem = dev ? *(const uint32_t *)(m + dev + 0x30) : 0;
+            fprintf(stderr, "[SAMPLE] main thread: waited fence %08X, newest %08X, "
+                            "GPU semaphore %08X\n", g_ssx3_last_fence,
+                    dev ? *(const uint32_t *)(m + dev + 0x2C) : 0,
+                    sem ? *(const uint32_t *)(m + sem) : 0);
+        }
         for (i = 0; i < 32; i++) {
             char buf[sizeof(SYMBOL_INFO) + 256];
             SYMBOL_INFO *sym = (SYMBOL_INFO *)buf;
@@ -402,6 +411,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         g_apu_state = mcpx_apu_init_standalone((uint8_t *)xbox_GetMemoryBase());
         fprintf(stderr, "[BOOT] emulated APU %s\n",
                 g_apu_state ? "up" : "FAILED to initialise");
+    }
+
+    /* USB host controllers + gamepad model (RECOMP_USB=1). SSX 3 links the
+     * XDK's own USB stack (XPP), so the pad has to exist at the register
+     * level; the host pad (XInput) or keyboard drives it. */
+    {
+        extern void xbox_OhciInit(void);
+        xbox_OhciInit();
     }
 
     /* Step 3: Initialize Xbox kernel */

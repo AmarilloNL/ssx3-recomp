@@ -1,0 +1,18 @@
+diff --git a/src/kernel/nv2a_pb_exec.c b/src/kernel/nv2a_pb_exec.c
+index 57e8f8e..c4dd08e 100644
+--- a/src/kernel/nv2a_pb_exec.c
++++ b/src/kernel/nv2a_pb_exec.c
+@@ -4280,7 +4280,12 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+      * enter it. So for a mirrored fence the latch carries the mirror's fence
+      * bits and the marker's address, which is what a GPU that had consumed
+      * everything would report. */
+-    if (method == 0x0310 && subch == 5 && nv2a_pb_dma_walk()) {
++    /* The latch is the GPU's, not the walk's: a title whose semaphore the
++     * back end names (s_sem_va) reads it under the segment scan too. XDK 5558
++     * D3D (SSX 3) spins on (0x400B10 ^ semaphore) & 0x1F before every fence
++     * wait; unlatched, that ended only when the semaphore was a multiple of
++     * 32, and hung for good once the GPU went idle on any other value. */
++    if (method == 0x0310 && subch == 5 && (nv2a_pb_dma_walk() || s_sem_va)) {
+         volatile uint32_t *r = xbox_Nv2aRegPtr(0x400B10);
+ 
+         if (!r)

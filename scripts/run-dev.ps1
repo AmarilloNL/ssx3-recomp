@@ -8,9 +8,10 @@ $vars = [ordered]@{
     RECOMP_PB_EXEC        = '1'
     RECOMP_VBLANK         = 'paced'
     RECOMP_TITLE_KEVENTS  = '1'
-    RECOMP_WATCHDOG_SECS  = '15'
+    RECOMP_WATCHDOG_SECS  = '0'    # >0 dumps state, then ends the process
     SSX3_SAMPLE_SECS      = '10'
     RECOMP_AC97_READY     = '1'
+    RECOMP_USB            = '1'
     RECOMP_AUDIO_VOLUME   = '0.02'   # test runs stay quiet
 }
 foreach ($kv in $Env) { $k, $v = $kv -split '=', 2; $vars[$k] = $v }
