@@ -28,6 +28,91 @@ index 6138405..1813581 100644
  add_library(xboxrecomp INTERFACE)
  if(UNIX AND NOT APPLE)
      # The archives call each other both ways (the APU reaches the kernel's
+diff --git a/src/apu/apu_dsp.c b/src/apu/apu_dsp.c
+index bd36f2a..7e61262 100644
+--- a/src/apu/apu_dsp.c
++++ b/src/apu/apu_dsp.c
+@@ -277,11 +277,22 @@ void mcpx_apu_dsp_frame(MCPXAPUState *d,
+              * pairing the guest set up -- bins 6/7 and 8/9 arrive with matched
+              * counts. This is not what a real EP does; it is the cheapest
+              * mixdown that stops discarding audio. */
++            /* Bins 0..5 are the DirectSound speaker bins (FRONT_LEFT, _RIGHT,
++             * FRONT_CENTER, LOW_FREQUENCY, BACK_LEFT, _RIGHT). SSX 3 mixes
++             * 5.1 itself and hands it over as three stereo voices on 0/1,
++             * 2/3 and 4/5; even/odd put its centre channel -- tricks, boost,
++             * announcer -- in the left ear only. Standard 5.1 downmix:
++             * centre and rears at -3 dB into both sides. LFE goes in the
++             * same way rather than being dropped (SSX 3 leaves it silent).
++             * Bins 6+ keep the even/odd pairing until a title
++             * shows a mono effect send there. */
+             float left, right;
+             if (mcpx_apu_mixdown_all()) {
+-                left = 0.0f;
+-                right = 0.0f;
+-                for (int b = 0; b < NUM_MIXBINS; ++b) {
++                const float k = 0.70710678f;
++                float c = k * (mixbins[2][i] + mixbins[3][i]);
++                left  = mixbins[0][i] + c + k * mixbins[4][i];
++                right = mixbins[1][i] + c + k * mixbins[5][i];
++                for (int b = 6; b < NUM_MIXBINS; ++b) {
+                     if (b & 1) right += mixbins[b][i];
+                     else       left  += mixbins[b][i];
+                 }
+diff --git a/src/apu/apu_vp.c b/src/apu/apu_vp.c
+index c366f49..807c0da 100644
+--- a/src/apu/apu_vp.c
++++ b/src/apu/apu_vp.c
+@@ -796,8 +796,8 @@ struct VpVoiceStat {
+     double   sq;
+     float    last, ea, rate;
+     uint32_t addr, fmt;
+-    uint16_t vol0, vol1;
+-    uint8_t  bin0, bin1;
++    uint16_t vol[8];
++    uint8_t  bin[8];
+     const char *cls;
+ };
+ static struct VpVoiceStat s_vstat[MCPX_HW_MAX_VOICES];
+@@ -892,8 +892,16 @@ static void vp_stat_report(void)
+     for (unsigned v = 0; v < MCPX_HW_MAX_VOICES; v++) {
+         struct VpVoiceStat *s = &s_vstat[v];
+         if (!s->frames) continue;
++        /* every bin:volume the voice is audible in (0xFFF is silent) */
++        char bins[96];
++        int bl = 0;
++        bins[0] = 0;
++        for (int b = 0; b < 8; b++)
++            if ((s->vol[b] & 0xFFF) != 0xFFF && bl < (int)sizeof(bins) - 12)
++                bl += snprintf(bins + bl, sizeof(bins) - bl, "%s%u:%03X",
++                               bl ? "," : "", s->bin[b], s->vol[b] & 0xFFF);
+         fprintf(stderr, "[APU-VSTAT] t=%us v=%u fmt=%08X stream=%u st=%u ss=%u cs=%u spb=%u"
+-                " rate=%.3f ea=%.2f vol=%03X/%03X bin=%u/%u addr=%08X %s"
++                " rate=%.3f ea=%.2f bins=%s addr=%08X %s"
+                 " frames=%u rms=%.0f zcr=%.2f\n",
+                 s_vstat_secs, v, s->fmt,
+                 (unsigned)((s->fmt & NV_PAVS_VOICE_CFG_FMT_DATA_TYPE) != 0),
+@@ -901,7 +909,7 @@ static void vp_stat_report(void)
+                 (unsigned)((s->fmt & NV_PAVS_VOICE_CFG_FMT_SAMPLE_SIZE) >> ctz32(NV_PAVS_VOICE_CFG_FMT_SAMPLE_SIZE)),
+                 (unsigned)((s->fmt & NV_PAVS_VOICE_CFG_FMT_CONTAINER_SIZE) >> ctz32(NV_PAVS_VOICE_CFG_FMT_CONTAINER_SIZE)),
+                 (unsigned)((s->fmt & NV_PAVS_VOICE_CFG_FMT_SAMPLES_PER_BLOCK) >> ctz32(NV_PAVS_VOICE_CFG_FMT_SAMPLES_PER_BLOCK)),
+-                s->rate, s->ea, s->vol0, s->vol1, s->bin0, s->bin1, s->addr,
++                s->rate, s->ea, bins, s->addr,
+                 s->cls ? s->cls : "?", s->frames,
+                 sqrt(s->sq / s->frames) * 32768.0, (double)s->zc / s->frames);
+         s->frames = 0; s->zc = 0; s->sq = 0;
+@@ -1594,8 +1602,10 @@ static void voice_process(MCPXAPUState *d,
+     if (s_vstat_on > 0) {
+         s_vstat[v].ea = ea_value;
+         s_vstat[v].rate = rate;
+-        s_vstat[v].vol0 = vol[0]; s_vstat[v].vol1 = vol[1];
+-        s_vstat[v].bin0 = (uint8_t)bin[0]; s_vstat[v].bin1 = (uint8_t)bin[1];
++        for (int b = 0; b < 8; b++) {
++            s_vstat[v].vol[b] = vol[b];
++            s_vstat[v].bin[b] = (uint8_t)bin[b];
++        }
+     }
+ 
+     if (voice_should_mute(v)) return;
 diff --git a/src/apu/apu_xaudio2.c b/src/apu/apu_xaudio2.c
 index e725646..5defe80 100644
 --- a/src/apu/apu_xaudio2.c
