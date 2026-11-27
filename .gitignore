@@ -1,0 +1,9 @@
+game-dump/
+tools/
+build/
+out/
+dist/
+src/recomp/gen/
+recomp.log
+build-*.log
+build.log

@@ -1,0 +1,12 @@
+SSX 3 PC port -- third-party notices
+
+src/main.c, src/recomp_manual.c and CMakeLists.txt started from the
+templates/new-game files of xboxrecomp (https://github.com/sp00nznet/xboxrecomp),
+MIT License, Copyright (c) 2026 sp00nz.
+
+The xboxrecomp toolkit is built from source and linked into the game. Its
+xbox_apu and xbox_nv2a modules contain code from xemu, licensed LGPL-2.1+;
+see tools/xboxrecomp/LICENSES and NOTICE in that project.
+
+No game code or game data is part of this repository. You need your own
+copy of SSX 3 (PAL, original Xbox).
