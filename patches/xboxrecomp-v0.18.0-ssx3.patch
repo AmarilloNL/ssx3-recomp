@@ -419,10 +419,10 @@ index 0000000..c787872
 +
 +#endif /* XBOX_FRAME_TIME_H */
 diff --git a/src/kernel/kernel.h b/src/kernel/kernel.h
-index c2616e8..c7af6d7 100644
+index c2616e8..b7f8f29 100644
 --- a/src/kernel/kernel.h
 +++ b/src/kernel/kernel.h
-@@ -1327,4 +1327,14 @@ int xbox_VblankAckHeld(void);
+@@ -1327,4 +1327,20 @@ int xbox_VblankAckHeld(void);
  }
  #endif
  
@@ -430,6 +430,12 @@ index c2616e8..c7af6d7 100644
 +/* A screenshot by name, taken by the renderer at its next flip (pad script
 + * "shot=name"); NULL without a renderer that takes them. */
 +extern void (*g_xbox_screenshot_hook)(const char *name);
++/* Frames the renderer should log every draw of, from its next flip (pad
++ * script "drawlog[=n]"); taken and zeroed by the renderer. */
++extern volatile long g_xbox_draw_log_request;
++/* Program batches the pushbuffer executor should log, each run on the CPU
++ * for where its vertices land (pad script "vshlog[=n]"). */
++extern volatile long g_xbox_vsh_log_request;
 +/* Run on the NV2A poll thread each pass: the renderer's own work there. */
 +extern void (*volatile g_xbox_nv2a_idle_hook)(void);
 +/* The port's window icon, a BMP kept for the run (window_icon.c). */
@@ -508,7 +514,7 @@ index b6e73e0..5beea66 100644
 +    }
 +}
 diff --git a/src/kernel/kernel_xbox.c b/src/kernel/kernel_xbox.c
-index 41d8c21..515b7dc 100644
+index 41d8c21..9b027dc 100644
 --- a/src/kernel/kernel_xbox.c
 +++ b/src/kernel/kernel_xbox.c
 @@ -10,6 +10,7 @@
@@ -519,7 +525,7 @@ index 41d8c21..515b7dc 100644
  #include <stdlib.h>
  #include <string.h>
  #include <time.h>
-@@ -213,6 +214,98 @@ static void tz_init(void)
+@@ -213,6 +214,100 @@ static void tz_init(void)
  #endif
  }
  
@@ -530,6 +536,8 @@ index 41d8c21..515b7dc 100644
 + * Only the back end reads it; the title is not told (burnout3-sw also
 + * reports it through XC_VIDEO_FLAGS -- not ported). */
 +void (*g_xbox_screenshot_hook)(const char *name) = NULL;
++volatile long g_xbox_draw_log_request;
++volatile long g_xbox_vsh_log_request;
 +void (*volatile g_xbox_nv2a_idle_hook)(void) = NULL;
 +
 +/* The gameplay aspect ratio (THPS 2X maintainer, 2026-11-07: 16:10 and 21:9
@@ -761,7 +769,7 @@ index 87788ed..fd64717 100644
   * submitting work; the executor must also be enabled (RECOMP_PB_EXEC). */
  void nv2a_backend_register(const Nv2aBackend *backend);
 diff --git a/src/kernel/nv2a_pb_exec.c b/src/kernel/nv2a_pb_exec.c
-index 57e8f8e..4026f01 100644
+index 57e8f8e..1ddf844 100644
 --- a/src/kernel/nv2a_pb_exec.c
 +++ b/src/kernel/nv2a_pb_exec.c
 @@ -117,6 +117,8 @@ static int surface_hits_image(uint32_t base, uint32_t bytes)
@@ -796,7 +804,21 @@ index 57e8f8e..4026f01 100644
  static float reg_f(uint32_t method)
  {
      float f;
-@@ -806,6 +824,8 @@ static void current_surface(Nv2aSurface *out)
+@@ -561,7 +579,12 @@ static int fetch_attr(const VertexAttr *a, uint32_t index, float out[4])
+ 
+     out[0] = out[1] = out[2] = 0.0f;
+     out[3] = 1.0f;
+-    if (!a->size || !a->stride)
++    /* A size is an array; a stride of 0 is still one -- every vertex reads
++     * the same element, which is how a title feeds a per-draw constant from
++     * memory (SSX 3's riders take a zero offset in attribute 4 that way, and
++     * reading the attribute's stale immediate value instead threw their
++     * bodies across the world in freestyle events). */
++    if (!a->size)
+         return 0;
+     if (s_gpu.inline_active) {
+         /* The batch arrived as INLINE_ARRAY, so `offset` is a byte offset into
+@@ -806,6 +829,8 @@ static void current_surface(Nv2aSurface *out)
      out->bytes_per_pixel = surface_bpp();
      out->aa_sx           = s_gpu.aa_sx > 1.5f ? 2 : 1;
      out->aa_sy           = s_gpu.aa_sy > 1.5f ? 2 : 1;
@@ -805,7 +827,7 @@ index 57e8f8e..4026f01 100644
  }
  
  /* Render state in the NV2A's own values, gathered from what the executor
-@@ -3481,6 +3501,186 @@ static void raster_batch_program(void)
+@@ -3481,6 +3506,302 @@ static void raster_batch_program(void)
          backend_flush(!s_xf_no_tex);
  }
  
@@ -851,7 +873,9 @@ index 57e8f8e..4026f01 100644
 +        uint32_t elem;
 +        size_t first, end;
 +
-+        if (!(present & (1u << a)) || va->size > 4)
++        /* A stride-0 array goes through the converter, which repeats its one
++         * element per vertex; the back end is not asked to read at stride 0. */
++        if (!(present & (1u << a)) || va->size > 4 || !va->stride)
 +            continue;
 +        switch (va->type) {
 +        case 0: if (va->size != 4) continue; elem = 4; break;
@@ -878,6 +902,111 @@ index 57e8f8e..4026f01 100644
 +    }
 +    rb->attr_direct = mask;
 +    return mask;
++}
++
++/* "vshlog[=n]" pad request (kernel.h g_xbox_vsh_log_request): the next n
++ * program batches, each with the box its vertices land in -- the program run
++ * on the CPU over every vertex, so with the constants of this very draw --
++ * and the state that decides whether it shows: depth, alpha test, blend,
++ * colour mask, cull. For a mesh the GPU back end draws but nothing shows. */
++static void vsh_log_batch(uint32_t lo, uint32_t nv, int fresh)
++{
++    static uint32_t seen[64];
++    static uint32_t nseen;
++    float in[NV2A_VSH_INPUTS][4], mn[4], mx[4], amn = 1e30f, amx = -1e30f;
++    uint32_t i, a, hsh = 2166136261u, sl, nsl = 0, ran = 0, bad = 0;
++    const uint32_t (*prog)[4] = nv2a_vsh_program_slots();
++    Nv2aVshOutput o;
++    int first = 1;
++    int idxs[12];
++    uint32_t nidx = 0;
++
++    for (sl = nv2a_vsh_start_slot(); sl < NV2A_VSH_SLOTS; sl++) {
++        for (a = 0; a < 4; a++)
++            hsh = (hsh ^ prog[sl][a]) * 16777619u;
++        nsl++;
++        if (prog[sl][3] & 1u)
++            break;
++    }
++    /* Once per program per request: its disassembly, the constants and the
++     * first vertex's inputs. */
++    if (fresh)
++        nseen = 0;
++    for (i = 0; i < nseen; i++)
++        if (seen[i] == hsh)
++            first = 0;
++    if (first && nseen < 64) {
++        const float (*c)[4] = nv2a_vsh_constants();
++        seen[nseen++] = hsh;
++        fprintf(stderr, "[VSHDUMP] vp %u/%08X\n", nsl, hsh);
++        nv2a_vsh_dump_current();
++        for (a = 0; a < NV_VERTEX_ATTRS && a < NV2A_VSH_INPUTS; a++) {
++            float v[4];
++            uint32_t k;
++            if (s_gpu.attr[a].size && s_gpu.attr[a].stride) {
++                for (k = 0; k < 4 && k < nv; k++)
++                    if (fetch_attr(&s_gpu.attr[a], lo + k, v))
++                        fprintf(stderr, "[VSHDUMP]   v%u[%u] type %u size %u stride %u = %g %g %g %g\n",
++                                a, k, s_gpu.attr[a].type, s_gpu.attr[a].size, s_gpu.attr[a].stride,
++                                v[0], v[1], v[2], v[3]);
++            } else {
++                fprintf(stderr, "[VSHDUMP]   v%u const = %g %g %g %g  (array type %u size %u stride %u"
++                                " offset %08X)\n", a, s_gpu.imm_attr[a][0],
++                        s_gpu.imm_attr[a][1], s_gpu.imm_attr[a][2], s_gpu.imm_attr[a][3],
++                        s_gpu.attr[a].type, s_gpu.attr[a].size, s_gpu.attr[a].stride,
++                        s_gpu.attr[a].offset);
++                if (s_gpu.attr[a].size && !s_gpu.attr[a].stride && s_gpu.attr[a].offset
++                        && !s_gpu.inline_active) {
++                    const uint8_t *mem = (const uint8_t *)xbox_GetMemoryOffset();
++                    float f[4] = { 0, 0, 0, 0 };
++                    memcpy(f, mem + s_gpu.attr[a].offset, 16);
++                    fprintf(stderr, "[VSHDUMP]   v%u stride-0 array holds %g %g %g %g\n", a,
++                            f[0], f[1], f[2], f[3]);
++                }
++            }
++        }
++        for (i = 0; i < NV2A_VSH_CONSTANTS; i++)
++            fprintf(stderr, "[VSHDUMP]   c[%3u] %g %g %g %g\n", i, c[i][0], c[i][1], c[i][2], c[i][3]);
++    }
++    for (a = 0; a < 4; a++) { mn[a] = 1e30f; mx[a] = -1e30f; }
++    for (i = 0; i < nv; i++) {
++        for (a = 0; a < NV2A_VSH_INPUTS; a++)
++            if (a >= NV_VERTEX_ATTRS || !s_gpu.attr[a].size
++                || !fetch_attr(&s_gpu.attr[a], lo + i, in[a]))
++                memcpy(in[a], a < NV_VERTEX_ATTRS ? s_gpu.imm_attr[a] : s_gpu.imm_attr[0],
++                       sizeof in[a]);
++        if (!nv2a_vsh_run((const float (*)[4])in, &o))
++            break;
++        ran++;
++        {
++            /* distinct whole values of v3.x (SSX 3 keeps its bone index there) */
++            int v3 = (int)floorf(in[3][0] + 0.001f);
++            uint32_t k;
++            for (k = 0; k < nidx && idxs[k] != v3; k++)
++                ;
++            if (k == nidx && nidx < 12)
++                idxs[nidx++] = v3;
++        }
++        for (a = 0; a < 4; a++) {
++            if (o.pos[a] != o.pos[a]) { bad++; continue; }
++            if (o.pos[a] < mn[a]) mn[a] = o.pos[a];
++            if (o.pos[a] > mx[a]) mx[a] = o.pos[a];
++        }
++        if (o.d0[3] < amn) amn = o.d0[3];
++        if (o.d0[3] > amx) amx = o.d0[3];
++    }
++    fprintf(stderr, "[VSH] vp %u/%08X n %u ran %u nan %u x %.1f..%.1f y %.1f..%.1f z %.4g..%.4g w %.4g..%.4g"
++                    " d0a %.3f..%.3f | ztest %u func %u zmask %u atest %u afunc %u aref %u"
++                    " blend %u %X/%X cmask %08X cull %u/%u front %u tex %08X\n",
++            nsl, hsh, nv, ran, bad, mn[0], mx[0], mn[1], mx[1], mn[2], mx[2], mn[3], mx[3],
++            amn, amx, s_reg[0x030C / 4], s_reg[0x0354 / 4], s_reg[0x035C / 4],
++            s_reg[0x0300 / 4], s_reg[0x033C / 4], s_reg[0x0340 / 4],
++            s_reg[0x0304 / 4], s_reg[0x0344 / 4], s_reg[0x0348 / 4], s_reg[0x0358 / 4],
++            s_reg[0x0308 / 4], s_reg[0x039C / 4], s_reg[0x03A0 / 4], s_reg[0x1B00 / 4]);
++    fprintf(stderr, "[VSH]   v3.x:");
++    for (i = 0; i < nidx; i++)
++        fprintf(stderr, " %d", idxs[i]);
++    fprintf(stderr, "\n");
 +}
 +
 +static void raw_batch(void)
@@ -912,7 +1041,7 @@ index 57e8f8e..4026f01 100644
 +        return;
 +    }
 +    for (a = 0; a < NV2A_RAW_ATTRS && a < NV_VERTEX_ATTRS; a++)
-+        if (s_gpu.attr[a].size && s_gpu.attr[a].stride)
++        if (s_gpu.attr[a].size)                 /* stride 0 included (fetch_attr) */
 +            present |= (uint16_t)(1u << a);
 +    memset(&rb, 0, sizeof rb);
 +    if (raw_direct_on())
@@ -943,6 +1072,15 @@ index 57e8f8e..4026f01 100644
 +        s_raw_idx[i] = s_gpu.idx[i] - lo;
 +
 +    current_render_state(&rs);
++    {
++        static long prev_left;
++        long left = g_xbox_vsh_log_request;
++        if (left > 0 && batch_uses_program()) {
++            g_xbox_vsh_log_request = left - 1;
++            vsh_log_batch(lo, nv, prev_left <= 0);
++        }
++        prev_left = g_xbox_vsh_log_request;
++    }
 +    rb.prim = s_gpu.prim;
 +    rb.vertex_count = nv;
 +    rb.attr_present = present;
@@ -992,7 +1130,7 @@ index 57e8f8e..4026f01 100644
  static void raster_batch(void)
  {
      uint32_t i;
-@@ -3489,6 +3689,10 @@ static void raster_batch(void)
+@@ -3489,6 +3810,10 @@ static void raster_batch(void)
  
      if (s_gpu.idx_count < 3)
          return;
@@ -1003,7 +1141,28 @@ index 57e8f8e..4026f01 100644
      if (batch_uses_program() || batch_is_ffp()) {
          raster_batch_program();
          return;
-@@ -4182,7 +4386,10 @@ int nv2a_pb_exec_constant_word(uint32_t method, uint32_t param)
+@@ -3929,6 +4254,20 @@ static int imm_vertex_method(uint32_t method, uint32_t param)
+     float *a;
+     v.u = param;
+ 
++    /* With a "vshlog" request running: every attribute value set outside
++     * position, so a draw's constant inputs can be traced to who set them. */
++    if (g_xbox_vsh_log_request > 0 && method >= NV097_SET_VERTEX_DATA2F_M
++            && method < NV097_SET_VERTEX_DATA4F_M + NV_VERTEX_ATTRS * 16) {
++        uint32_t at = method < NV097_SET_VERTEX_DATA2S ? (method - NV097_SET_VERTEX_DATA2F_M) / 8
++                    : method < NV097_SET_VERTEX_DATA4UB ? (method - NV097_SET_VERTEX_DATA2S) / 4
++                    : method < NV097_SET_VERTEX_DATA4S_M ? (method - NV097_SET_VERTEX_DATA4UB) / 4
++                    : method < NV097_SET_VERTEX_DATA4F_M ? (method - NV097_SET_VERTEX_DATA4S_M) / 8
++                    : (method - NV097_SET_VERTEX_DATA4F_M) / 16;
++        if (at)
++            fprintf(stderr, "[VDATA] m %04X attr %u = %08X (%g) in_begin %d\n", method, at,
++                    param, v.f, s_gpu.prim != 0);
++    }
++
+     if (method >= NV097_SET_VERTEX4F && method < NV097_SET_VERTEX4F + 16) {
+         c = (method - NV097_SET_VERTEX4F) / 4;
+         s_gpu.imm_attr[0][c] = v.f;
+@@ -4182,7 +4521,10 @@ int nv2a_pb_exec_constant_word(uint32_t method, uint32_t param)
      }
      if (!on || !s_exec_inited)
          return 0;
@@ -1015,7 +1174,7 @@ index 57e8f8e..4026f01 100644
      nv2a_vsh_constant_word(param);
      return 1;
  }
-@@ -4192,6 +4399,10 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4192,6 +4534,10 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
      /* BACK_END_WRITE_SEMAPHORE_RELEASE. The title's pointer already names the
       * semaphore word; SET_SEMAPHORE_OFFSET is not added (in X-Men Legends it
       * held 0xFF000000 at times, which put the write outside guest memory). */
@@ -1026,7 +1185,7 @@ index 57e8f8e..4026f01 100644
      if (subch == 0 && method == 0x1D70 && s_sem_va) {
          uint8_t *mem = (uint8_t *)xbox_GetMemoryOffset();
          *(volatile uint32_t *)(mem + s_sem_va) = param;
-@@ -4210,12 +4421,19 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4210,12 +4556,19 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
              int i;
              for (i = 0; i < NV_VERTEX_ATTRS; i++)
                  s_gpu.imm_attr[i][3] = 1.0f;
@@ -1048,7 +1207,7 @@ index 57e8f8e..4026f01 100644
      /* Bring-up: the first parameters each surface method carries. A wrong
       * pitch or clip is indistinguishable from a method never arriving unless
       * the values are visible. Cached: this runs for every method, and an
-@@ -4280,7 +4498,12 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4280,7 +4633,12 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
       * enter it. So for a mirrored fence the latch carries the mirror's fence
       * bits and the marker's address, which is what a GPU that had consumed
       * everything would report. */
@@ -1063,7 +1222,7 @@ index 57e8f8e..4026f01 100644
  
          if (!r)
 diff --git a/src/kernel/nv2a_vsh_interp.c b/src/kernel/nv2a_vsh_interp.c
-index c7fd25d..7064050 100644
+index c7fd25d..44076e6 100644
 --- a/src/kernel/nv2a_vsh_interp.c
 +++ b/src/kernel/nv2a_vsh_interp.c
 @@ -43,6 +43,7 @@ static int      s_const_trace = -1;      /* RECOMP_VSH_DUMP: constant traffic */
@@ -1098,7 +1257,7 @@ index c7fd25d..7064050 100644
  }
  
  void nv2a_vsh_set_instruction(uint32_t slot, const uint32_t words[4])
-@@ -203,10 +208,21 @@ const float *nv2a_vsh_constant(uint32_t index)
+@@ -203,10 +208,22 @@ const float *nv2a_vsh_constant(uint32_t index)
  
  void nv2a_vsh_constant_component(uint32_t index, uint32_t comp, uint32_t word)
  {
@@ -1115,6 +1274,7 @@ index c7fd25d..7064050 100644
 +const uint32_t (*nv2a_vsh_program_slots(void))[4] { return (const uint32_t (*)[4])s_program; }
 +const float    (*nv2a_vsh_constants(void))[4]     { return (const float (*)[4])s_const; }
 +uint32_t nv2a_vsh_start_slot(void)                { return s_start_slot; }
++void nv2a_vsh_dump_current(void)                  { dump_program(s_start_slot); }
 +uint32_t nv2a_vsh_program_revision(void)          { return s_program_revision ? s_program_revision : 1; }
 +uint32_t nv2a_vsh_constant_revision(void)         { return s_const_revision ? s_const_revision : 1; }
 +
@@ -1122,10 +1282,10 @@ index c7fd25d..7064050 100644
  
  typedef struct { float v[4]; } vec4;
 diff --git a/src/kernel/nv2a_vsh_interp.h b/src/kernel/nv2a_vsh_interp.h
-index 8acb0af..8fe1451 100644
+index 8acb0af..ecb36b0 100644
 --- a/src/kernel/nv2a_vsh_interp.h
 +++ b/src/kernel/nv2a_vsh_interp.h
-@@ -58,4 +58,11 @@ const float *nv2a_vsh_constant(uint32_t index);   /* for traces */
+@@ -58,4 +58,12 @@ const float *nv2a_vsh_constant(uint32_t index);   /* for traces */
  void nv2a_vsh_constant_component(uint32_t index, uint32_t comp, uint32_t word);
  void nv2a_vsh_set_instruction(uint32_t slot, const uint32_t words[4]);
  
@@ -1133,6 +1293,7 @@ index 8acb0af..8fe1451 100644
 +const uint32_t (*nv2a_vsh_program_slots(void))[4];
 +const float    (*nv2a_vsh_constants(void))[4];
 +uint32_t nv2a_vsh_start_slot(void);
++void     nv2a_vsh_dump_current(void);   /* disassembly to stderr, for traces */
 +uint32_t nv2a_vsh_program_revision(void);
 +uint32_t nv2a_vsh_constant_revision(void);
 +
@@ -3036,10 +3197,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..237cd61
+index 0000000..3172003
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8035 @@
+@@ -0,0 +1,8043 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -8385,11 +8546,19 @@ index 0000000..237cd61
 +         * kind 0, object space otherwise; kind 1 also through the composite
 +         * and the viewport offset, logical pixels). */
 +        static long dl_frame = -2;
++        static uint32_t dl_from, dl_until;      /* a "drawlog" pad request */
++        extern volatile long g_xbox_draw_log_request;
 +        if (dl_frame == -2) {
 +            const char *e = getenv("RECOMP_VK_DRAW_LOG");
 +            dl_frame = e && *e ? atol(e) : -1;
 +        }
-+        if (dl_frame > 0 && s_frame % (uint32_t)dl_frame < 2 && b->vertex_count) {   /* two frames every N */
++        if (g_xbox_draw_log_request > 0) {
++            dl_from = s_frame + 1;              /* from the next whole frame */
++            dl_until = dl_from + (uint32_t)g_xbox_draw_log_request;
++            g_xbox_draw_log_request = 0;
++        }
++        if (((dl_frame > 0 && s_frame % (uint32_t)dl_frame < 2)            /* two frames every N */
++             || (s_frame >= dl_from && s_frame < dl_until)) && b->vertex_count) {
 +            float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f, sx0 = 1e30f, sx1 = -1e30f;
 +            uint32_t v, nv = b->vertex_count;
 +            for (v = 0; v < nv; v++) {
@@ -30981,10 +31150,10 @@ index 0000000..20b96e6
 +
 +#endif
 diff --git a/src/usb/usb_gamepad.c b/src/usb/usb_gamepad.c
-index bd00f3f..fa6cf60 100644
+index bd00f3f..726bcdb 100644
 --- a/src/usb/usb_gamepad.c
 +++ b/src/usb/usb_gamepad.c
-@@ -490,6 +490,18 @@ static void pad_live_poll(unsigned long t)
+@@ -490,6 +490,40 @@ static void pad_live_poll(unsigned long t)
                           && pending[2] == '-' ? pending[1] - '1' : 0;
                  unsigned long at = t > next_free[pd] ? t : next_free[pd];
                  pending[npending] = 0;
@@ -30997,6 +31166,28 @@ index bd00f3f..fa6cf60 100644
 +                    if (g_xbox_screenshot_hook)
 +                        g_xbox_screenshot_hook(name);
 +                    fprintf(stderr, "  PAD: live screenshot \"%s\" at t=%lu ms\n", name, t);
++                    npending = 0;
++                    continue;
++                }
++                /* "drawlog[=n]": the renderer logs every draw of the next
++                 * n frames (default 2; kernel.h g_xbox_draw_log_request). */
++                if (!strncmp(pending, "drawlog", 7) && (!pending[7] || pending[7] == '=')) {
++                    extern volatile long g_xbox_draw_log_request;
++                    long n = pending[7] ? strtol(pending + 8, NULL, 10) : 2;
++                    g_xbox_draw_log_request = n > 0 ? n : 2;
++                    fprintf(stderr, "  PAD: draw log for %ld frames at t=%lu ms\n",
++                            g_xbox_draw_log_request, t);
++                    npending = 0;
++                    continue;
++                }
++                /* "vshlog[=n]": the executor logs the next n program batches
++                 * run on the CPU (kernel.h g_xbox_vsh_log_request). */
++                if (!strncmp(pending, "vshlog", 6) && (!pending[6] || pending[6] == '=')) {
++                    extern volatile long g_xbox_vsh_log_request;
++                    long n = pending[6] ? strtol(pending + 7, NULL, 10) : 1000;
++                    g_xbox_vsh_log_request = n > 0 ? n : 1000;
++                    fprintf(stderr, "  PAD: vertex program log for %ld batches at t=%lu ms\n",
++                            g_xbox_vsh_log_request, t);
 +                    npending = 0;
 +                    continue;
 +                }
