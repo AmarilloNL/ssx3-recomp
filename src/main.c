@@ -546,6 +546,16 @@ static void ssx3_vk_key_event(int scancode, int down)
     }
 }
 
+/* The window was closed. The guest threads never return on their own, so
+ * end the process, as the toolkit template's host_quit does. */
+static void ssx3_quit(void)
+{
+    fprintf(stderr, "[HOST] window closed, exiting\n");
+    fflush(stderr);
+    fflush(stdout);
+    TerminateProcess(GetCurrentProcess(), 0);
+}
+
 /* ── WinMain ───────────────────────────────────────────────── */
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
@@ -701,10 +711,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     {
         extern void nv2a_vk_install(void);
         extern void nv2a_vk_set_key_handler(void (*fn)(int scancode, int down));
+        extern void nv2a_vk_set_quit_handler(void (*fn)(void));
         const char *pb = getenv("RECOMP_PB_EXEC");
         const char *r = getenv("SSX3_RENDERER");
         if (pb && *pb && *pb != '0' && !(r && !strcmp(r, "cpu"))) {
             nv2a_vk_set_key_handler(ssx3_vk_key_event);
+            nv2a_vk_set_quit_handler(ssx3_quit);
             nv2a_vk_install();
         }
     }

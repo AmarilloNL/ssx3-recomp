@@ -3036,10 +3036,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..9c57fc8
+index 0000000..237cd61
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8034 @@
+@@ -0,0 +1,8035 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -8430,8 +8430,9 @@ index 0000000..9c57fc8
 +                        if (b->vp_program[sl][3] & 1u)
 +                            break;
 +                    }
-+                fprintf(stderr, "[DRAW] f %u xf %u vp %u/%u/%08X prim %u n %u tex %08X x %.1f..%.1f y %.1f..%.1f%s",
-+                        s_frame, b->xform, b->vp_start, nsl, hsh, b->prim, nv, b->tex_va[0], x0, x1, y0, y1,
++                fprintf(stderr, "[DRAW] f %u xf %u vp %u/%u/%08X skin %u attrs %04X prim %u n %u tex %08X x %.1f..%.1f y %.1f..%.1f%s",
++                        s_frame, b->xform, b->vp_start, nsl, hsh, b->regs[0x0328 / 4], b->attr_present,
++                        b->prim, nv, b->tex_va[0], x0, x1, y0, y1,
 +                        b->xform == 1 ? "" : "\n");
 +            }
 +            if (b->xform == 1)
