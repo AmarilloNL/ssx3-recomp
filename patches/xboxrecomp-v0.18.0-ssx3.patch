@@ -529,10 +529,27 @@ index c2616e8..b7f8f29 100644
 +
  #endif /* XBOX_KERNEL_H */
 diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
-index b6e73e0..5beea66 100644
+index b6e73e0..a43f58e 100644
 --- a/src/kernel/kernel_bridge.c
 +++ b/src/kernel/kernel_bridge.c
-@@ -11285,3 +11285,65 @@ void xbox_kernel_bridge_init(void)
+@@ -10928,7 +10928,15 @@ static void kernel_thunk_dispatch_body(void)
+         fflush(stderr);
+     }
+ 
+-    {
++    /* RECOMP_KERNEL_SUMMARY=1: the 2 s summary below. Off by default: it
++     * runs on whichever guest thread's kernel call crosses the boundary,
++     * and SSX 3's 10 ms audio thread lost a mix to it every 2 s. */
++    static int summary_on = -1;
++    if (summary_on < 0) {
++        const char *e = getenv("RECOMP_KERNEL_SUMMARY");
++        summary_on = e && *e == '1';
++    }
++    if (summary_on) {
+         static DWORD last_summary_tick = 0;
+         DWORD now = GetTickCount();
+         if (last_summary_tick == 0) last_summary_tick = now;
+@@ -11285,3 +11293,65 @@ void xbox_kernel_bridge_init(void)
              KERNEL_VA_BASE, KERNEL_VA_BASE + (resolved - 1) * 4);
  
  }
@@ -1889,10 +1906,18 @@ index 0000000..78f0d76
 +    return s_window_icon;
 +}
 diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
-index 0f1c02e..f17cd2a 100644
+index 0f1c02e..86611e2 100644
 --- a/src/kernel/xbox_memory_layout.c
 +++ b/src/kernel/xbox_memory_layout.c
-@@ -105,6 +105,7 @@ static void span_release_for(void *addr, size_t size)
+@@ -20,6 +20,7 @@
+ #include "guest_vmem.h"
+ #include "kernel_missing.h"
+ #include "nv2a_flip_hold.h"
++#include "platform/host_time.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -105,6 +106,7 @@ static void span_release_for(void *addr, size_t size)
  #endif
  }
  static void *g_tiled_view = NULL;
@@ -1900,7 +1925,7 @@ index 0f1c02e..f17cd2a 100644
  
  /* Contiguous / physical memory window (see MemoryLayoutInit).
   * XBOX_CONTIG_BASE / XBOX_CONTIG_SIZE come from kernel.h - the bridges need
-@@ -1488,6 +1489,13 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+@@ -1488,6 +1490,13 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
           * The advance now happens after the scan, further down, which is
           * also the only ordering that gives the title real back-pressure. */
          fence_mirrors_tick();
@@ -1914,7 +1939,39 @@ index 0f1c02e..f17cd2a 100644
          dsp_ack_tick();
          poke_tick();
          counter_mirrors_tick();
-@@ -3570,6 +3578,8 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
+@@ -1645,10 +1654,27 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+          * which silently breaks every timeout that polls it: Halo's DHCP setup
+          * waits on a tick deadline that never arrives and spins forever bringing
+          * up XNet. A live clock is also just the truth -- KeTickCount ticks on
+-         * hardware whether or not anyone is asleep. GetTickCount() shares the
+-         * millisecond unit, so the rate matches. */
+-        *(volatile uint32_t *)((uintptr_t)(XBOX_KERNEL_DATA_BASE + KDATA_TICK_COUNT)
+-                               + g_memory_offset) = GetTickCount();
++         * hardware whether or not anyone is asleep.
++         *
++         * It counts whole milliseconds off the performance counter, from
++         * GetTickCount() at the first pass. GetTickCount() itself moves in
++         * 15.6 ms steps (the system clock tick; timeBeginPeriod does not
++         * change it), and SSX 3's audio thread schedules a 10 ms mix off
++         * this word: on 15.6 ms steps it ran in bursts, fell behind its
++         * 50 ms output ring, and the APU replayed the previous lap --
++         * crackling. KeTimeIncrement says 1 ms; now it is. */
++        {
++            static uint64_t t0_ns;
++            static uint32_t t0_ms;
++            uint64_t now_ns = xbox_HostNowNs();
++            if (!t0_ns) {
++                t0_ns = now_ns;
++                t0_ms = GetTickCount();
++            }
++            *(volatile uint32_t *)((uintptr_t)(XBOX_KERNEL_DATA_BASE + KDATA_TICK_COUNT)
++                                   + g_memory_offset) =
++                t0_ms + (uint32_t)((now_ns - t0_ns) / 1000000u);
++        }
+ 
+         Sleep(0);  /* yield; the waiter is spinning on another core */
+     }
+@@ -3570,6 +3596,8 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
              ? layout_map_view(g_contig_mapping, tiled_size,
                                (LPVOID)tiled_native)
              : NULL;
@@ -1923,7 +1980,7 @@ index 0f1c02e..f17cd2a 100644
          if (g_tiled_view) {
              /* Prove the alias rather than assert it. Everything the title
               * renders goes through this window and is read back through the
-@@ -4300,6 +4310,10 @@ void xbox_ContiguousClaim(uint32_t va, uint32_t size)
+@@ -4300,6 +4328,10 @@ void xbox_ContiguousClaim(uint32_t va, uint32_t size)
  /* Release a block (RECOMP_HEAP_RECLAIM only). Returns 1 if va is in the
   * window, 0 if this arena never handed it out -- the caller decides whether
   * that is someone else's. */
@@ -1934,7 +1991,7 @@ index 0f1c02e..f17cd2a 100644
  int xbox_ContiguousFree(uint32_t va)
  {
      static int warned;
-@@ -4333,9 +4347,23 @@ int xbox_ContiguousFree(uint32_t va)
+@@ -4333,9 +4365,23 @@ int xbox_ContiguousFree(uint32_t va)
      g_contig_frees++;
      contig_report("free", va, n);
      contig_unlock();
