@@ -17,7 +17,7 @@ if [ "$1" = "--full" ]; then
 fi
 
 rm -rf "$TMP"
-py -3 -m tools.recomp "$XBE" --all --split 250 \
+py -3 -m tools.recomp "$XBE" --all --split 250 --back-edge-yield \
     --game-name "SSX 3" --gen-dir "$TMP" \
     --exclude-manual "$ROOT/src/recomp_manual.c" 2>&1 | grep -v "gen-tmp.recomp_" || true
 mkdir -p "$ROOT/src/recomp/gen"

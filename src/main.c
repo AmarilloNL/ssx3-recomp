@@ -563,6 +563,24 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 
+    /* What SSX 3 needs to run, on unless the environment says otherwise.
+     * RECOMP_GUEST_LOCK: one guest thread at a time, as on the console's
+     * single CPU -- the movie streamer and its decoder share a chunk ring
+     * with no locking, and on several host cores the decoder walked into
+     * half-written chunks (intro FMV hang or crash in sub_00177F80). */
+    {
+        static const char *const defaults[][2] = {
+            { "RECOMP_PB_EXEC", "1" },      { "RECOMP_VBLANK", "paced" },
+            { "RECOMP_TITLE_KEVENTS", "1" }, { "RECOMP_AC97_READY", "1" },
+            { "RECOMP_USB", "1" },           { "RECOMP_KEYBOARD", "1" },
+            { "RECOMP_GUEST_LOCK", "1" },
+        };
+        size_t i;
+        for (i = 0; i < sizeof defaults / sizeof defaults[0]; i++)
+            if (!getenv(defaults[i][0]))
+                _putenv_s(defaults[i][0], defaults[i][1]);
+    }
+
     printf("=== SSX 3 - Static Recompilation ===\n");
     printf("Loading XBE...\n");
 
