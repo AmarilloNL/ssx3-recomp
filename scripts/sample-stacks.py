@@ -92,6 +92,44 @@ def walk(ht, base, depth=24):
 
 tids = threads(pid)
 hts = {t: k32.OpenThread(0x0002 | 0x0008 | 0x0040, False, t) for t in tids}
+
+# Third argument: a function name. Follow the one thread whose stack holds
+# it, and keep the whole stack of every sample it is not sleeping in, with
+# the time: what that thread blocks on, and when.
+if len(sys.argv) > 3:
+    want = sys.argv[3]
+    target = None
+    for t, ht in hts.items():
+        if ht and k32.SuspendThread(ht) != 0xFFFFFFFF:
+            _, base = get_ctx(ht)
+            st = walk(ht, base, 40) if base else []
+            k32.ResumeThread(ht)
+            if any(want in s for s in st):
+                target = (t, ht)
+                break
+    if not target:
+        sys.exit('no thread with %s on its stack' % want)
+    t, ht = target
+    t0 = time.time()
+    end = t0 + secs
+    stacks = collections.defaultdict(list)
+    n = 0
+    while time.time() < end:
+        if k32.SuspendThread(ht) != 0xFFFFFFFF:
+            _, base = get_ctx(ht)
+            if base:
+                leaf = sym(u64(base, 0xF8))
+                if not leaf.startswith('NtDelayExecution'):
+                    stacks[tuple(walk(ht, base, 28))].append(time.time() - t0)
+            k32.ResumeThread(ht)
+        n += 1
+        time.sleep(0.002)
+    print('pid %d thread %d, %d samples over %.0f s' % (pid, t, n, secs))
+    for st, ts in sorted(stacks.items(), key=lambda kv: -len(kv[1])):
+        print('\n%d samples at %s' % (len(ts), ' '.join('%.3f' % x for x in ts)))
+        for s in st:
+            print('      ' + s)
+    sys.exit(0)
 hits = {t: collections.Counter() for t in tids}
 n = 0
 end = time.time() + secs
