@@ -1906,7 +1906,7 @@ index 0000000..78f0d76
 +    return s_window_icon;
 +}
 diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
-index 0f1c02e..86611e2 100644
+index 0f1c02e..077d975 100644
 --- a/src/kernel/xbox_memory_layout.c
 +++ b/src/kernel/xbox_memory_layout.c
 @@ -20,6 +20,7 @@
@@ -1939,7 +1939,31 @@ index 0f1c02e..86611e2 100644
          dsp_ack_tick();
          poke_tick();
          counter_mirrors_tick();
-@@ -1645,10 +1654,27 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+@@ -1584,13 +1593,22 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+                      * when RECOMP_FB_DUMP writes a frame, and stepping a
+                      * scripted pad through a menu needs a picture per
+                      * press rather than one every ten seconds. */
++                    /* Only when asked for (a trace, the scan, an interval,
++                     * a frame dump), not with RECOMP_PB_EXEC alone: the
++                     * report runs on this thread, the one the title waits
++                     * on, and took it 80-140 ms every ten seconds -- SSX 3
++                     * stalled a frame and lost an audio mix each time. */
+                     static long report_ms = -1;
++                    static int report_on;
+                     if (report_ms < 0) {
+                         const char *e = getenv("RECOMP_PB_REPORT_MS");
+                         report_ms = e ? atol(e) : 10000;
+                         if (report_ms < 100) report_ms = 100;
++                        report_on = e || getenv("RECOMP_NV2A_TRACE")
++                                 || getenv("RECOMP_PB_SCAN")
++                                 || getenv("RECOMP_FB_DUMP");
+                     }
+-                    if (s_nv2a_trace && now_ms - last_report > (uint64_t)report_ms) {
++                    if (report_on && now_ms - last_report > (uint64_t)report_ms) {
+                         last_report = now_ms;
+                         nv2a_pb_scan_report();
+                     }
+@@ -1645,10 +1663,27 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
           * which silently breaks every timeout that polls it: Halo's DHCP setup
           * waits on a tick deadline that never arrives and spins forever bringing
           * up XNet. A live clock is also just the truth -- KeTickCount ticks on
@@ -1971,7 +1995,7 @@ index 0f1c02e..86611e2 100644
  
          Sleep(0);  /* yield; the waiter is spinning on another core */
      }
-@@ -3570,6 +3596,8 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
+@@ -3570,6 +3605,8 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
              ? layout_map_view(g_contig_mapping, tiled_size,
                                (LPVOID)tiled_native)
              : NULL;
@@ -1980,7 +2004,7 @@ index 0f1c02e..86611e2 100644
          if (g_tiled_view) {
              /* Prove the alias rather than assert it. Everything the title
               * renders goes through this window and is read back through the
-@@ -4300,6 +4328,10 @@ void xbox_ContiguousClaim(uint32_t va, uint32_t size)
+@@ -4300,6 +4337,10 @@ void xbox_ContiguousClaim(uint32_t va, uint32_t size)
  /* Release a block (RECOMP_HEAP_RECLAIM only). Returns 1 if va is in the
   * window, 0 if this arena never handed it out -- the caller decides whether
   * that is someone else's. */
@@ -1991,7 +2015,7 @@ index 0f1c02e..86611e2 100644
  int xbox_ContiguousFree(uint32_t va)
  {
      static int warned;
-@@ -4333,9 +4365,23 @@ int xbox_ContiguousFree(uint32_t va)
+@@ -4333,9 +4374,23 @@ int xbox_ContiguousFree(uint32_t va)
      g_contig_frees++;
      contig_report("free", va, n);
      contig_unlock();

@@ -93,6 +93,53 @@ def walk(ht, base, depth=24):
 tids = threads(pid)
 hts = {t: k32.OpenThread(0x0002 | 0x0008 | 0x0040, False, t) for t in tids}
 
+# Third argument "busy": every thread, and each stretch of 40 ms or more one
+# of them spent in guest code (sub_*) without pause, with when it started
+# and the frames common to the whole stretch.
+if len(sys.argv) > 3 and sys.argv[3] == 'busy':
+    IDLE = ('NtWaitFor', 'ZwWaitFor', 'NtDelayExecution', 'NtUserGetMessage',
+            'NtRemoveIoCompletion', 'NtUserMsgWaitFor')
+    t0 = time.time()
+    end = t0 + secs
+    cur = {}                                  # tid -> [start, last, common]
+    found = []
+    while time.time() < end:
+        for t, ht in hts.items():
+            if not ht or k32.SuspendThread(ht) == 0xFFFFFFFF:
+                continue
+            _, base = get_ctx(ht)
+            leaf = sym(u64(base, 0xF8)) if base else ''
+            busy = bool(base) and not leaf.startswith(IDLE)
+            st = walk(ht, base, 20) if busy else None
+            k32.ResumeThread(ht)
+            now = time.time() - t0
+            r = cur.get(t)
+            if busy and r and now - r[1] < 0.02:
+                r[1] = now
+                r[2] = [s for s in r[2] if s in st]
+                r[3].append(st)
+            else:
+                if r and r[1] - r[0] >= 0.04:
+                    found.append((r[0], t, r[1] - r[0], r[2], r[3]))
+                cur[t] = [now, now, st, [st]] if busy else None
+        time.sleep(0.002)
+    for t, r in cur.items():
+        if r and r[1] - r[0] >= 0.04:
+            found.append((r[0], t, r[1] - r[0], r[2], r[3]))
+    print('pid %d, busy stretches of 40 ms or more over %.0f s' % (pid, secs))
+    for start, t, d, common, all_st in sorted(found):
+        print('%8.3f s  thread %d  %4.0f ms  %s' % (start, t, d * 1000, ' > '.join(common[:8])))
+        # what sits just leaf-side of the common frames, and the leaves
+        below = collections.Counter()
+        leaves = collections.Counter(st[0] if st else '?' for st in all_st)
+        for st in all_st:
+            k = st.index(common[0]) if common and common[0] in st else len(st)
+            below[' > '.join(st[max(0, k - 3):k])] += 1
+        for b, c in below.most_common(6):
+            print('            %3d  %s' % (c, b))
+        print('            leaves: ' + ', '.join('%s %d' % x for x in leaves.most_common(6)))
+    sys.exit(0)
+
 # Third argument: a function name. Follow the one thread whose stack holds
 # it, and keep the whole stack of every sample it is not sleeping in, with
 # the time: what that thread blocks on, and when.
