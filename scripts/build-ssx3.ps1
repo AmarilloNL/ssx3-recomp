@@ -363,6 +363,9 @@ $crt = Get-ChildItem "$vsPath\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directo
 if ($crt) { Copy-Item "$($crt.FullName)\*.dll" $Dist -Force; Write-Host "  Visual C++ runtime: $($crt.FullName)" }
 else { Write-Host "  The Visual C++ runtime's DLLs weren't found in $vsPath; the game needs it installed." -ForegroundColor Yellow }
 if (Test-Path "$deps\licenses") { Copy-Item "$deps\licenses" "$Dist\licenses" -Recurse -Force }
+# The menu's font is compiled into ssx3.exe; its licence goes with it.
+New-Item -ItemType Directory -Force "$Dist\licenses" | Out-Null
+Copy-Item -LiteralPath "$root\third_party\fonts\OFL.txt" "$Dist\licenses\Nunito-OFL.txt" -Force
 
 Write-Host ""
 Write-Host "DONE. Your game is in: $Dist" -ForegroundColor Green

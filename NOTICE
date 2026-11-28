@@ -37,6 +37,10 @@ Libraries
   - Dear ImGui 1.92.5 (https://github.com/ocornut/imgui), MIT License,
     Copyright (c) 2014-2025 Omar Cornut: third_party/imgui (with its SDL3
     and Vulkan back ends), unmodified. The F1 settings menu.
+  - Nunito (https://github.com/googlefonts/nunito), SIL Open Font License
+    1.1, Copyright 2014 The Nunito Project Authors: third_party/fonts
+    (weight 600 and 800 instances, Latin subset), compiled into ssx3.exe.
+    The licence is shipped as licenses/Nunito-OFL.txt.
   - glslang and SPIRV-Tools from the LunarG Vulkan SDK, linked statically:
     glslang is BSD-3-Clause / MIT / Apache-2.0 (Khronos Group and others),
     SPIRV-Tools Apache-2.0 (Khronos Group). Their licence texts are in the

@@ -42,6 +42,10 @@ typedef struct xbox_key_row {
 } xbox_key_row;
 extern const xbox_key_row xbox_key_map[];
 extern const size_t xbox_key_map_count;
+
+// The menu's font, compiled in (CMakeLists.txt, from third_party/fonts).
+extern const unsigned char g_font_nunito_SemiBold[], g_font_nunito_ExtraBold[];
+extern const unsigned int g_font_nunito_SemiBold_size, g_font_nunito_ExtraBold_size;
 }
 
 namespace {
@@ -69,43 +73,46 @@ const Choice kAntiAliasing[] = {{"Off", NV2A_VK_AA_OFF},
                                 {"MSAA 2x", NV2A_VK_AA_MSAA2},
                                 {"MSAA 4x", NV2A_VK_AA_MSAA4}};
 const Choice kAniso[] = {{"Off", 1}, {"2x", 2}, {"4x", 4}, {"8x", 8}, {"16x  (recommended)", 16}};
-const char *const kTabs[] = {"Display", "Graphics", "Audio", "Controls"};
 
-// The look follows the game's own menus: a light sky-blue panel framed by a
-// rounded orange band on the left and bottom, a white "• Title" with a thin
-// line running off to the right, dashed steel dividers, dark ink text, the
-// chosen item on a burnt-orange bar in white, and a slate strip at the foot
-// with the controller's coloured button hints. Shapes and colours only.
-// The panel: light sky top left to snow glow bottom right, under a deeper sky
-// header for the white title. Text contrast 6.9:1 or better throughout.
+// The look and the way it works follow the game's own menus: a sky panel under
+// a deeper sky header with the white "• Settings", a rounded orange band down
+// the left and along the bottom, one line per setting changed with left and
+// right, the chosen line on the orange bar, and its explanation in the slate
+// strip at the foot with the controller's button hints. Shapes, colours and the
+// Nunito font only; nothing of the game's own art. Text contrast 6.9:1 or better.
 const ImVec4 kSkyTL(0.63f, 0.80f, 0.92f, 1.0f), kSkyBR(0.90f, 0.95f, 0.99f, 1.0f);
 const ImVec4 kHeadL(0.17f, 0.36f, 0.56f, 1.0f), kHeadR(0.33f, 0.56f, 0.76f, 1.0f);
 const ImVec4 kBand(0.93f, 0.43f, 0.08f, 1.0f);       // the orange frame
 const ImVec4 kBar(0.72f, 0.28f, 0.04f, 1.0f);        // the selection bar
-const ImVec4 kBarHot(0.82f, 0.35f, 0.07f, 1.0f);
 const ImVec4 kInk(0.07f, 0.14f, 0.24f, 1.0f);
 const ImVec4 kInkDim(0.13f, 0.22f, 0.32f, 1.0f);
 const ImVec4 kDash(0.30f, 0.37f, 0.45f, 0.85f);
-const ImVec4 kSlate(0.22f, 0.38f, 0.54f, 0.94f);
+const ImVec4 kSlate(0.22f, 0.38f, 0.54f, 0.96f);
 const ImVec4 kWhite(1.0f, 1.0f, 1.0f, 1.0f);
 const ImVec4 kWarn(1.0f, 0.87f, 0.45f, 1.0f);
 const ImVec4 kPadA(0.33f, 0.70f, 0.16f, 1.0f);
 const ImVec4 kPadB(0.82f, 0.16f, 0.12f, 1.0f);
+const ImVec4 kPadY(0.90f, 0.70f, 0.08f, 1.0f);
 
-// Fonts are made for a 1440p screen and scaled to the window's height.
+// Sizes for a 1440p screen, scaled to the window's height.
 constexpr float kDesignHeight = 1440.0f;
-constexpr float kBodySize = 30.0f;
-constexpr float kHelpSize = 24.0f;
-constexpr float kTitleSize = 52.0f;
+constexpr float kTitleSize = 54.0f;
+constexpr float kRowSize = 34.0f;
 constexpr float kTabSize = 30.0f;
+constexpr float kHelpSize = 28.0f;
+constexpr float kSmallSize = 24.0f;
+constexpr float kRowH = 66.0f;
+constexpr int kListRows = 5;                         // the list area's height, in rows
 
-ImFont *g_body;    // regular: the settings
-ImFont *g_help;    // regular, smaller: their explanations
-ImFont *g_title;   // semibold: the title
+ImFont *g_font;    // Nunito SemiBold
+ImFont *g_bold;    // Nunito ExtraBold: the title
 VkFormat g_format;
 bool g_ready;
 bool g_open;
 int g_tab;
+int g_sel[8];      // the chosen row of each tab
+bool g_confirm;    // "Quit SSX 3?" is up
+int g_confirm_sel; // 0 quit, 1 cancel
 bool g_restart_needed;
 void (*g_quit)(void);
 SDL_Gamepad *g_pad;
@@ -113,13 +120,6 @@ bool g_chord_held;
 bool g_release_wait;   // the menu just closed: keep the pad until its buttons are up
 unsigned g_rect_gen;
 uint64_t g_rect_due;
-// The row under the pointer or the controller, last frame and this one: its
-// text goes white on the orange bar, which has to be known before it is drawn.
-int g_row, g_hot_row, g_hot_next;
-// Each row's top (and the table's bottom) as last drawn: the orange bar is a
-// rounded shape drawn behind the table, where the table's own row colour
-// could only be a square.
-float g_row_top[16];
 
 float UiScale() {
     return std::clamp(ImGui::GetIO().DisplaySize.y / kDesignHeight, 0.5f, 2.0f);
@@ -128,6 +128,7 @@ float UiScale() {
 void SetOpen(bool open) {
     if (open == g_open) return;
     g_open = open;
+    g_confirm = false;
     g_release_wait = !open;   // see PollChord
     // ImGui sees events only while the menu is open: a key let go while it was
     // closed would still be down to it.
@@ -151,51 +152,101 @@ ImU32 Col(const ImVec4 &c, float alpha = 1.0f) {
     return ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, c.w * alpha));
 }
 
-void PushStyle(float s) {
-    const ImVec4 field(0.96f, 0.98f, 1.0f, 0.94f), field_hot(1.0f, 1.0f, 1.0f, 1.0f);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));   // the gradient is drawn
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_Text, kInk);
-    ImGui::PushStyleColor(ImGuiCol_TextDisabled, kInkDim);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, field);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, field_hot);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, kWhite);
-    ImGui::PushStyleColor(ImGuiCol_Button, kBar);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kBarHot);
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, kBand);
-    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.98f, 0.76f, 0.56f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.99f, 0.66f, 0.40f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.96f, 0.56f, 0.28f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_CheckMark, kBar);
-    ImGui::PushStyleColor(ImGuiCol_SliderGrab, kBar);
-    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, kBand);
-    ImGui::PushStyleColor(ImGuiCol_Separator, kDash);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.92f, 0.96f, 0.99f, 0.99f));
-    ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(1.0f, 1.0f, 1.0f, 0.18f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(kInkDim.x, kInkDim.y, kInkDim.z, 0.5f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, kBarHot);
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, kBar);
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, kBar);
-    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0.02f, 0.06f, 0.12f, 0.45f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 14.0f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 16.0f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 14.0f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(64.0f * s, 30.0f * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14.0f * s, 7.0f * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(14.0f * s, 10.0f * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(12.0f * s, 7.0f * s));
+// ---- the settings, as lists ------------------------------------------------
+
+const Choice kOffOn[] = {{"Off", 0}, {"On", 1}};
+bool ScaleFits(int k) { return nv2a_vk_render_scale_fits((double)k, 0) != 0; }
+bool AaFits(int m) { return nv2a_vk_antialiasing_fits(m) != 0; }
+
+// One line: a choice among values, or the volume (0-100 in fives).
+struct Item {
+    const char *label;
+    const char *help;
+    int *value;
+    const Choice *choices;   // null: the volume
+    int count;
+    bool (*fits)(int);       // false: a value this PC can't use, skipped
+};
+template <size_t N>
+Item Pick(const char *label, const char *help, int *value, const Choice (&c)[N], bool (*fits)(int) = nullptr) {
+    return Item{label, help, value, c, int(N), fits};
 }
 
-constexpr int kStyleColors = 25;
-constexpr int kStyleVars = 10;
+struct Tab {
+    const char *name;
+    Item items[4];
+    int count;
+};
 
-void PopStyle() {
-    ImGui::PopStyleVar(kStyleVars);
-    ImGui::PopStyleColor(kStyleColors);
+Ssx3Settings &S() { return g_ssx3_settings; }
+const Tab *Tabs(int *n) {
+    static const Tab tabs[] = {
+        {"Display",
+         {Pick("Display mode", "Borderless fills the screen without changing its mode.", &S().display_mode,
+               kDisplayModes),
+          Pick("Aspect ratio",
+               "16:9 draws the slopes wide, as on a widescreen TV (menus are stretched). Movies stay 4:3. "
+               "Applies after a restart.",
+               &S().widescreen, kAspect),
+          Pick("VSync", "Waits for the screen's refresh: no tearing. Applies after a restart.", &S().vsync, kOffOn),
+          Pick("FPS counter", "Shown in the top-left corner.", &S().fps_counter, kFpsCounter)},
+         4},
+        {"Graphics",
+         {Pick("Resolution", "How many pixels the game is drawn with. Sizes too big for this GPU are skipped.",
+               &S().render_scale, kScales, ScaleFits),
+          Pick("Anti-aliasing", "Smooths jagged edges.", &S().antialiasing, kAntiAliasing, AaFits),
+          Pick("Texture filtering", "Sharper snow and tracks at an angle. Costs next to nothing.", &S().anisotropy,
+               kAniso)},
+         3},
+        {"Audio", {Item{"Volume", "All of the game's sound and music.", &S().volume, nullptr, 0, nullptr}}, 1},
+        {"Controls",
+         {Pick("Vibration", "The controller rumbles when the game asks for it.", &S().vibration, kOffOn)}, 1},
+        {"Keyboard", {}, 0},
+    };
+    *n = int(std::size(tabs));
+    return tabs;
+}
+
+int IndexOf(const Item &it) {
+    for (int i = 0; i < it.count; ++i)
+        if (it.choices[i].value == *it.value) return i;
+    return -1;
+}
+
+// The next usable value that way (dir -1 or +1); wrap: past the end to the start.
+int Step(const Item &it, int dir, bool wrap) {
+    int i = IndexOf(it);
+    if (i < 0) i = 0;
+    for (int k = 1; k < it.count; ++k) {
+        int j = i + dir * k;
+        if (wrap) j = (j % it.count + it.count) % it.count;
+        else if (j < 0 || j >= it.count) return -1;
+        if (!it.fits || it.fits(it.choices[j].value)) return j;
+    }
+    return -1;
+}
+
+void Change(const Item &it, int dir, bool wrap) {
+    if (!it.choices) {
+        int v = std::clamp(*it.value + dir * 5, 0, 100);
+        if (wrap && *it.value == 100 && dir > 0) v = 0;
+        if (v != *it.value) { *it.value = v; Changed(); }
+        return;
+    }
+    int j = Step(it, dir, wrap);
+    if (j >= 0 && it.choices[j].value != *it.value) {
+        *it.value = it.choices[j].value;
+        Changed();
+    }
+}
+
+// ---- drawing ---------------------------------------------------------------
+
+ImVec2 Measure(ImFont *f, float size, const char *t, float wrap = 0.0f) {
+    return f->CalcTextSizeA(size, FLT_MAX, wrap, t);
+}
+void Text(ImDrawList *dl, ImFont *f, float size, ImVec2 at, const ImVec4 &c, const char *t, float wrap = 0.0f) {
+    dl->AddText(f, size, at, Col(c), t, nullptr, wrap);
 }
 
 // A dashed line, horizontal or vertical.
@@ -227,338 +278,284 @@ void Band(ImDrawList *dl, ImVec2 p0, ImVec2 p1, float s) {
     }
 }
 
+// A triangle pointing left (dir -1) or right (+1), centred on c.
+void Arrow(ImDrawList *dl, ImVec2 c, float h, int dir, ImU32 col) {
+    const float w = h * 0.8f * float(dir);
+    dl->AddTriangleFilled(ImVec2(c.x - w * 0.5f, c.y - h * 0.5f), ImVec2(c.x + w * 0.5f, c.y),
+                          ImVec2(c.x - w * 0.5f, c.y + h * 0.5f), col);
+}
+
 // A controller button hint: the coloured round button, its letter, its action.
-float PadHint(ImDrawList *dl, ImVec2 at, const ImVec4 &col, const char *letter, const char *label, float s) {
-    const float h = ImGui::GetFontSize(), r = h * 0.48f;
-    const ImVec2 c(at.x + r, at.y + h * 0.5f);
+// Returns its width; draw = false only measures.
+float PadHint(ImDrawList *dl, ImVec2 at, const ImVec4 &col, const char *letter, const char *label, float size,
+              float s, bool draw = true) {
+    const float r = size * 0.52f;
+    const float w = r * 2.0f + 8.0f * s + Measure(g_font, size, label).x;
+    if (!draw) return w;
+    const ImVec2 c(at.x + r, at.y + size * 0.55f);
     dl->AddCircleFilled(c, r, Col(col));
     dl->AddCircle(c, r, Col(kWhite, 0.85f), 0, 1.5f * s);
-    const ImVec2 lt = ImGui::CalcTextSize(letter);
-    dl->AddText(ImVec2(c.x - lt.x * 0.5f, c.y - lt.y * 0.5f), Col(kWhite), letter);
-    dl->AddText(ImVec2(at.x + r * 2.0f + 8.0f * s, at.y), Col(kWhite), label);
-    return r * 2.0f + 8.0f * s + ImGui::CalcTextSize(label).x;
+    const ImVec2 lt = Measure(g_bold, size * 0.72f, letter);
+    Text(dl, g_bold, size * 0.72f, ImVec2(c.x - lt.x * 0.5f, c.y - lt.y * 0.5f), kWhite, letter);
+    Text(dl, g_font, size, ImVec2(at.x + r * 2.0f + 8.0f * s, at.y), kWhite, label);
+    return w;
 }
 
-// The row being pointed at or moved to gets the orange bar and white text.
-void RowFocus() {
-    if (ImGui::IsItemHovered() || ImGui::IsItemFocused() || ImGui::IsItemActive()) g_hot_next = g_row;
+// A shoulder-button tag (LB / RB) beside the tabs.
+float Shoulder(ImDrawList *dl, ImVec2 at, float h, const char *t, float s) {
+    const ImVec2 ts = Measure(g_bold, kSmallSize * s, t);
+    const float w = ts.x + 20.0f * s;
+    dl->AddRectFilled(at, ImVec2(at.x + w, at.y + h), Col(kSlate), h * 0.5f);
+    Text(dl, g_bold, kSmallSize * s, ImVec2(at.x + 10.0f * s, at.y + (h - ts.y) * 0.5f), kWhite, t);
+    return w;
 }
 
-// A settings row: name and a short explanation on the left, the control on the right.
-void Row(const char *label, const char *help) {
-    ImGui::TableNextRow();
-    const bool hot = ++g_row == g_hot_row;
-    ImGui::TableNextColumn();
-    if (g_row < 15) g_row_top[g_row] = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().CellPadding.y;
-    ImGui::AlignTextToFramePadding();
-    ImGui::PushStyleColor(ImGuiCol_Text, hot ? kWhite : kInk);
-    ImGui::TextUnformatted(label);
-    ImGui::PopStyleColor();
-    if (help) {
-        ImGui::PushStyleColor(ImGuiCol_Text, hot ? ImVec4(1.0f, 0.93f, 0.86f, 1.0f) : kInkDim);
-        ImGui::PushFont(g_help, kHelpSize);
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextUnformatted(help);
-        ImGui::PopTextWrapPos();
-        ImGui::PopFont();
-        ImGui::PopStyleColor();
-    }
-    ImGui::TableNextColumn();
-    ImGui::SetNextItemWidth(-FLT_MIN);
+bool Hover(ImVec2 a, ImVec2 b) { return ImGui::IsMouseHoveringRect(a, b, false); }
+bool Clicked(ImVec2 a, ImVec2 b) { return Hover(a, b) && ImGui::IsMouseClicked(ImGuiMouseButton_Left); }
+bool MouseMoved() {
+    const ImVec2 d = ImGui::GetIO().MouseDelta;
+    return d.x != 0.0f || d.y != 0.0f;
+}
+bool Pressed(ImGuiKey a, ImGuiKey b = ImGuiKey_None, ImGuiKey c = ImGuiKey_None) {
+    return ImGui::IsKeyPressed(a, true) || (b != ImGuiKey_None && ImGui::IsKeyPressed(b, true)) ||
+           (c != ImGuiKey_None && ImGui::IsKeyPressed(c, true));
 }
 
-bool BeginRows(const char *id) {
-    if (g_hot_row > 0 && g_hot_row < 15) {
-        const float s = UiScale(), x0 = ImGui::GetWindowPos().x, x1 = x0 + ImGui::GetWindowWidth();
-        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(x0, g_row_top[g_hot_row] + 1.0f * s),
-                                                  ImVec2(x1, g_row_top[g_hot_row + 1] - 1.0f * s), Col(kBar),
-                                                  20.0f * s);
-    }
-    if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp)) return false;
-    ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.54f);
-    ImGui::TableSetupColumn("control", ImGuiTableColumnFlags_WidthStretch, 0.46f);
-    return true;
-}
+// One setting's line: label right-aligned at the middle, "< value >" to its right.
+void DrawItem(ImDrawList *dl, const Item &it, float x0, float x1, float y, bool on, float s, bool *hit_left,
+              bool *hit_right) {
+    const float h = kRowH * s, size = kRowSize * s, mid = x0 + (x1 - x0) * 0.47f;
+    const ImVec4 &ink = on ? kWhite : kInk;
+    if (on) dl->AddRectFilled(ImVec2(x0, y + 3.0f * s), ImVec2(x1, y + h - 3.0f * s), Col(kBar), h * 0.5f);
+    const ImVec2 ls = Measure(g_font, size, it.label);
+    Text(dl, g_font, size, ImVec2(mid - ls.x, y + (h - ls.y) * 0.5f), ink, it.label);
 
-void EndRows() {
-    ImGui::EndTable();
-    if (g_row < 15) g_row_top[g_row + 1] = ImGui::GetItemRectMax().y;
-}
-
-// A drop-down over choices; fits(value) = false greys a choice out.
-template <size_t N>
-bool Combo(const char *id, int *value, const Choice (&choices)[N], bool (*fits)(int) = nullptr) {
-    const char *preview = "";
-    for (const Choice &c : choices)
-        if (c.value == *value) preview = c.label;
-    bool changed = false;
-    // Its own arrow: a white triangle on an orange box (ImGui's takes the text colour).
-    ImGui::PushStyleColor(ImGuiCol_Text, kInk);
-    const bool open = ImGui::BeginCombo(id, preview, ImGuiComboFlags_NoArrowButton);
-    RowFocus();
-    {
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-        const float h = b.y - a.y, cx = b.x - h * 0.5f, cy = (a.y + b.y) * 0.5f, t = h * 0.18f;
-        dl->AddRectFilled(ImVec2(b.x - h, a.y), b, Col(kBar), ImGui::GetStyle().FrameRounding,
-                          ImDrawFlags_RoundCornersRight);
-        dl->AddTriangleFilled(ImVec2(cx - t * 1.3f, cy - t * 0.7f), ImVec2(cx + t * 1.3f, cy - t * 0.7f),
-                              ImVec2(cx, cy + t * 0.9f), Col(kWhite));
-    }
-    if (open) {
-        for (const Choice &c : choices) {
-            bool ok = !fits || fits(c.value);
-            ImGui::BeginDisabled(!ok);
-            if (ImGui::Selectable(c.label, c.value == *value) && c.value != *value) {
-                *value = c.value;
-                changed = true;
-            }
-            ImGui::EndDisabled();
+    // the value between its arrows
+    const float va = mid + 46.0f * s, vb = x1 - 34.0f * s, cy = y + h * 0.5f, ah = 20.0f * s;
+    const bool can_l = it.choices ? Step(it, -1, false) >= 0 : *it.value > 0;
+    const bool can_r = it.choices ? Step(it, +1, false) >= 0 : *it.value < 100;
+    const ImU32 arrow = on ? Col(kWhite) : Col(kBar);
+    Arrow(dl, ImVec2(va, cy), ah, -1, can_l ? arrow : (on ? Col(kWhite, 0.3f) : Col(kBar, 0.25f)));
+    Arrow(dl, ImVec2(vb, cy), ah, +1, can_r ? arrow : (on ? Col(kWhite, 0.3f) : Col(kBar, 0.25f)));
+    *hit_left = Clicked(ImVec2(va - 30.0f * s, y), ImVec2(va + 30.0f * s, y + h));
+    *hit_right = Clicked(ImVec2(va + 30.0f * s, y), ImVec2(vb + 30.0f * s, y + h));
+    if (it.choices) {
+        const int i = IndexOf(it);
+        const char *v = i >= 0 ? it.choices[i].label : "";
+        const ImVec2 vs = Measure(g_font, size, v);
+        Text(dl, g_font, size, ImVec2((va + vb - vs.x) * 0.5f, y + (h - vs.y) * 0.5f), ink, v);
+    } else {
+        // the volume as the game shows a rider's stats: a row of cells, then the number
+        char num[8];
+        snprintf(num, sizeof num, "%d%%", *it.value);
+        const float nw = Measure(g_font, size, "100%").x, cells_a = va + 26.0f * s, cells_b = vb - 30.0f * s - nw;
+        const int n = 10, lit = (*it.value + 5) / 10;
+        const float cw = (cells_b - cells_a) / n, ch = h * 0.42f;
+        for (int k = 0; k < n; ++k) {
+            const ImVec2 a(cells_a + k * cw + 2.0f * s, cy - ch * 0.5f), b(cells_a + (k + 1) * cw - 2.0f * s, cy + ch * 0.5f);
+            if (k < lit)
+                dl->AddRectFilled(a, b, on ? Col(kWhite) : Col(kBar), 3.0f * s);
+            else
+                dl->AddRect(a, b, on ? Col(kWhite, 0.7f) : Col(kInkDim, 0.6f), 3.0f * s, 0, 2.0f * s);
         }
-        ImGui::EndCombo();
+        const ImVec2 ns = Measure(g_font, size, num);
+        Text(dl, g_font, size, ImVec2(vb - 22.0f * s - ns.x, y + (h - ns.y) * 0.5f), ink, num);
     }
-    ImGui::PopStyleColor();
-    return changed;
 }
 
-bool ScaleFits(int k) { return nv2a_vk_render_scale_fits((double)k, 0) != 0; }
-bool AaFits(int m) { return nv2a_vk_antialiasing_fits(m) != 0; }
-
-void DrawDisplayTab() {
-    Ssx3Settings &s = g_ssx3_settings;
-    if (!BeginRows("##display")) return;
-    Row("Display mode", "Borderless fills the screen without changing its mode.");
-    if (Combo("##display_mode", &s.display_mode, kDisplayModes)) Changed();
-    Row("Aspect ratio", "16:9: the game draws the slopes wide, as on a widescreen TV (menus are stretched). Movies stay 4:3.");
-    if (Combo("##aspect", &s.widescreen, kAspect)) Changed();
-    Row("VSync", "Waits for the screen's refresh: no tearing.");
-    bool vsync = s.vsync != 0;
-    bool vsync_changed = ImGui::Checkbox("##vsync", &vsync);
-    RowFocus();
-    if (vsync_changed) {
-        s.vsync = vsync ? 1 : 0;
-        Changed();
-    }
-    Row("FPS counter", "Shown in the top-left corner.");
-    if (Combo("##fps", &s.fps_counter, kFpsCounter)) Changed();
-    EndRows();
-}
-
-void DrawGraphicsTab() {
-    Ssx3Settings &s = g_ssx3_settings;
-    if (!BeginRows("##graphics")) return;
-    Row("Render resolution", "How many pixels the game is drawn with. Greyed out: too big for this GPU.");
-    if (Combo("##scale", &s.render_scale, kScales, ScaleFits)) Changed();
-    Row("Anti-aliasing", "Smooths jagged edges.");
-    if (Combo("##aa", &s.antialiasing, kAntiAliasing, AaFits)) Changed();
-    Row("Texture filtering", "Anisotropic filtering: sharper snow and tracks at an angle.");
-    if (Combo("##aniso", &s.anisotropy, kAniso)) Changed();
-    EndRows();
-}
-
-void DrawAudioTab() {
-    Ssx3Settings &s = g_ssx3_settings;
-    if (!BeginRows("##audio")) return;
-    Row("Volume", "All of the game's sound and music.");
-    int v = s.volume;
-    bool moved = ImGui::SliderInt("##volume", &v, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp);
-    RowFocus();
-    if (moved && v != s.volume) {
-        s.volume = v;
-        Changed();
-    }
-    EndRows();
-}
-
-void DrawControlsTab() {
-    Ssx3Settings &s = g_ssx3_settings;
-    if (BeginRows("##controls")) {
-        Row("Vibration", "The controller rumbles when the game asks for it.");
-        bool on = s.vibration != 0;
-        bool flipped = ImGui::Checkbox("##vibration", &on);
-        RowFocus();
-        if (flipped) {
-            s.vibration = on ? 1 : 0;
-            Changed();
-        }
-        EndRows();
-    }
-    ImGui::PushFont(g_help, kHelpSize);
-    ImGui::TextDisabled("Controllers work as they are. Back + Start (or F1) opens this menu.");
-    ImGui::PopFont();
-    ImGui::Spacing();
-    ImGui::TextUnformatted("\xE2\x80\xA2 Keyboard");
-    if (!ImGui::BeginTable("##keys", 4, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_RowBg))
-        return;
-    // Two key / control pairs per line.
-    ImGui::PushFont(g_help, kHelpSize);
+// The keyboard tab: what each key does, three pairs to a line.
+void DrawKeys(ImDrawList *dl, float x0, float x1, float y, float s) {
+    const float size = kSmallSize * s, lh = size * 1.55f, col = (x1 - x0) / 3.0f;
     for (size_t i = 0; i < xbox_key_map_count; ++i) {
-        if (i % 2 == 0) ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::TextUnformatted(xbox_key_map[i].keys);
-        ImGui::TableNextColumn();
-        ImGui::TextDisabled("%s", xbox_key_map[i].guest);
+        const float x = x0 + col * float(i % 3), yy = y + lh * float(i / 3);
+        Text(dl, g_font, size, ImVec2(x, yy), kInk, xbox_key_map[i].keys);
+        Text(dl, g_font, size, ImVec2(x + col * 0.42f, yy), kInkDim, xbox_key_map[i].guest);
     }
-    ImGui::PopFont();
-    ImGui::EndTable();
 }
 
-// A button in the game's selection colours: orange, white text.
-bool BarButton(const char *label) {
-    ImGui::PushStyleColor(ImGuiCol_Text, kWhite);
-    bool hit = ImGui::Button(label);
-    ImGui::PopStyleColor();
-    return hit;
-}
-
-void DrawQuitConfirm() {
-    const ImGuiIO &io = ImGui::GetIO();
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
-                            ImVec2(0.5f, 0.5f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(36.0f * UiScale(), 26.0f * UiScale()));
-    if (ImGui::BeginPopupModal("##quit_confirm", nullptr,
-                               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                                   ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("Quit SSX 3?");
-        ImGui::PushFont(g_help, kHelpSize);
-        ImGui::TextDisabled("Progress since the last save is lost.");
-        ImGui::PopFont();
-        ImGui::Spacing();
-        if (BarButton("Quit game") && g_quit) g_quit();
-        ImGui::SameLine();
-        if (BarButton("Cancel")) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
+// "Quit SSX 3?" over the panel: two lines, the chosen one on the bar.
+void DrawConfirm(ImDrawList *dl, ImVec2 wp, ImVec2 we, float s) {
+    dl->AddRectFilled(wp, we, Col(ImVec4(0.02f, 0.06f, 0.12f, 0.55f)), 22.0f * s);
+    const float w = 640.0f * s, h = 330.0f * s, x = (wp.x + we.x - w) * 0.5f, y = (wp.y + we.y - h) * 0.5f;
+    const int v0 = dl->VtxBuffer.Size;
+    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), Col(kWhite), 22.0f * s);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(x, y), ImVec2(x + w, y + h),
+                                                  Col(kSkyTL), Col(kSkyBR));
+    Text(dl, g_bold, kTitleSize * s * 0.8f, ImVec2(x + 40.0f * s, y + 26.0f * s), kInk, "Quit SSX 3?");
+    Text(dl, g_font, kHelpSize * s, ImVec2(x + 40.0f * s, y + 94.0f * s), kInkDim,
+         "Progress since the last save is lost.");
+    const char *rows[2] = {"Quit game", "Cancel"};
+    for (int i = 0; i < 2; ++i) {
+        const float ry = y + 150.0f * s + i * kRowH * s, rh = kRowH * s;
+        const ImVec2 a(x + 30.0f * s, ry), b(x + w - 30.0f * s, ry + rh);
+        if (Hover(a, b) && MouseMoved()) g_confirm_sel = i;
+        if (g_confirm_sel == i) dl->AddRectFilled(ImVec2(a.x, a.y + 3.0f * s), ImVec2(b.x, b.y - 3.0f * s), Col(kBar), rh * 0.5f);
+        const ImVec2 ts = Measure(g_font, kRowSize * s, rows[i]);
+        Text(dl, g_font, kRowSize * s, ImVec2((a.x + b.x - ts.x) * 0.5f, ry + (rh - ts.y) * 0.5f),
+             g_confirm_sel == i ? kWhite : kInk, rows[i]);
+        if (Clicked(a, b)) {
+            if (i == 0 && g_quit) g_quit();
+            g_confirm = false;
+        }
     }
-    ImGui::PopStyleVar();
 }
 
 void DrawMenu() {
     const ImGuiIO &io = ImGui::GetIO();
     const float s = UiScale();
-    ImGui::GetStyle().FontScaleMain = s;
-    PushStyle(s);
-    static int tab_before = -1;
-    g_row = 0;
-    g_hot_row = g_tab == tab_before ? g_hot_next : 0;
-    g_hot_next = 0;
-    tab_before = g_tab;
+    int ntabs;
+    const Tab *tabs = Tabs(&ntabs);
+    g_tab = std::clamp(g_tab, 0, ntabs - 1);
 
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
-                            ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(std::min(1200.0f * s, io.DisplaySize.x * 0.96f), 0.0f), ImGuiCond_Always);
+    // Geometry, top to bottom (design pixels x s).
+    const float W = std::min(1200.0f * s, io.DisplaySize.x * 0.96f);
+    const float head = 100.0f * s, tabs_y = head + 24.0f * s, tabs_h = 50.0f * s;
+    const float list_y = tabs_y + tabs_h + 22.0f * s, list_h = kListRows * kRowH * s;
+    const float strip_y = list_y + list_h + 16.0f * s, strip_h = 112.0f * s;
+    const float H = strip_y + strip_h + 44.0f * s;
+
+    ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - W) * 0.5f, (io.DisplaySize.y - H) * 0.5f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(W, H), ImGuiCond_Always);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
     ImGui::Begin("##ssx3_settings", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
-                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize |
-                     ImGuiWindowFlags_NoSavedSettings);
-    const ImGuiStyle &style = ImGui::GetStyle();
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoNav);
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
-    const ImVec2 we(wp.x + ws.x, wp.y + ws.y);
-    const float left = wp.x + style.WindowPadding.x, right = we.x - style.WindowPadding.x;
+    const ImVec2 wp = ImGui::GetWindowPos(), we(wp.x + W, wp.y + H);
+    const float L = wp.x + 76.0f * s, R = we.x - 56.0f * s;
 
-    // The panel: sky gradient, then the orange band.
+    // Panel, header, band.
     {
-        const int v0 = dl->VtxBuffer.Size;
+        int v0 = dl->VtxBuffer.Size;
         dl->AddRectFilled(wp, we, Col(kWhite), 22.0f * s);
         ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, wp, we, Col(kSkyTL), Col(kSkyBR));
-    }
-
-    // Title: "• Settings" in white on the deeper header, a thin white line
-    // from it to the edge, a dashed rule under both.
-    ImGui::PushFont(g_title, kTitleSize);
-    const char *title = "\xE2\x80\xA2 Settings";
-    const ImVec2 tp = ImGui::GetCursorScreenPos();
-    {
-        // down to the dashed rule: the title, its spacing, the 2 px gap below
-        const float hb = tp.y + ImGui::GetTextLineHeight() + style.ItemSpacing.y * 2.0f + 2.0f * s;
-        const int v0 = dl->VtxBuffer.Size;
-        dl->AddRectFilled(wp, ImVec2(we.x, hb), Col(kWhite), 22.0f * s, ImDrawFlags_RoundCornersTop);
+        v0 = dl->VtxBuffer.Size;
+        dl->AddRectFilled(wp, ImVec2(we.x, wp.y + head), Col(kWhite), 22.0f * s, ImDrawFlags_RoundCornersTop);
         ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, wp, ImVec2(we.x, wp.y),
                                                       Col(kHeadL), Col(kHeadR));
     }
     Band(dl, wp, we, s);
-    dl->AddText(ImVec2(tp.x + 2.0f * s, tp.y + 2.0f * s), Col(kInk, 0.35f), title);
-    ImGui::PushStyleColor(ImGuiCol_Text, kWhite);
-    ImGui::TextUnformatted(title);
-    ImGui::PopStyleColor();
-    const float th = ImGui::GetItemRectSize().y;
-    dl->AddRectFilled(ImVec2(ImGui::GetItemRectMax().x + 22.0f * s, tp.y + th * 0.62f),
-                      ImVec2(we.x, tp.y + th * 0.62f + 2.0f * s), Col(kWhite, 0.9f));
-    ImGui::PopFont();
-    ImGui::Dummy(ImVec2(0.0f, 2.0f * s));
-    Dashed(dl, ImVec2(left - 14.0f * s, ImGui::GetCursorScreenPos().y), ImVec2(right, 0.0f), s);
-    ImGui::Dummy(ImVec2(0.0f, 10.0f * s));
 
-    // Tabs: plain words, the open one on the orange bar. LB / RB switch them.
-    const int tabs = int(std::size(kTabs));
-    ImGui::PushFont(g_body, kTabSize);
-    for (int i = 0; i < tabs; ++i) {
-        char id[16];
-        snprintf(id, sizeof id, "##tab%d", i);
-        const ImVec2 text = ImGui::CalcTextSize(kTabs[i]);
-        const ImVec2 size(text.x + 36.0f * s, text.y + 10.0f * s);
-        if (i) ImGui::SameLine(0.0f, 6.0f * s);
-        const ImVec2 at = ImGui::GetCursorScreenPos();
-        if (ImGui::InvisibleButton(id, size)) g_tab = i;
-        const bool on = g_tab == i, hot = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-        if (on)
-            dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), Col(kBar), size.y * 0.5f);
-        else if (hot)
-            dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), Col(kWhite, 0.45f), size.y * 0.5f);
-        dl->AddText(ImVec2(at.x + 18.0f * s, at.y + 5.0f * s), on ? Col(kWhite) : Col(kInk), kTabs[i]);
-    }
-    ImGui::PopFont();
-    if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) g_tab = (g_tab + tabs - 1) % tabs;
-    if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) g_tab = (g_tab + 1) % tabs;
-    ImGui::Dummy(ImVec2(0.0f, 4.0f * s));
-
-    // Every tab the same height, so the window keeps its size between tabs.
-    float row = ImGui::GetFrameHeight() + ImGui::GetTextLineHeight() * 0.82f + style.CellPadding.y * 2.0f +
-                style.ItemSpacing.y;
-    ImGui::BeginChild("##tab", ImVec2(0.0f, row * 6.0f + ImGui::GetTextLineHeightWithSpacing()),
-                      ImGuiChildFlags_NavFlattened);
-    switch (g_tab) {
-    case 0: DrawDisplayTab(); break;
-    case 1: DrawGraphicsTab(); break;
-    case 2: DrawAudioTab(); break;
-    default: DrawControlsTab(); break;
-    }
-    ImGui::EndChild();
-
-    // Foot: a slate strip to the right edge -- the note, the button hints, Quit game.
-    ImGui::Dummy(ImVec2(0.0f, 6.0f * s));
-    const float sy = ImGui::GetCursorScreenPos().y, sh = ImGui::GetFrameHeight() + 20.0f * s;
-    dl->AddRectFilled(ImVec2(left - 18.0f * s, sy), ImVec2(we.x, sy + sh), Col(kSlate), 24.0f * s,
-                      ImDrawFlags_RoundCornersLeft);
-    ImGui::SetCursorScreenPos(ImVec2(left, sy + 10.0f * s));
-    ImGui::AlignTextToFramePadding();
-    ImGui::PushStyleColor(ImGuiCol_Text, g_restart_needed ? kWarn : kWhite);
-    ImGui::TextUnformatted(g_restart_needed ? "Some changes apply after a restart." : "Changes are saved automatically.");
-    ImGui::PopStyleColor();
-    const float quit_w = ImGui::CalcTextSize("Quit game").x + style.FramePadding.x * 2.0f;
-    ImGui::SameLine(right - left + style.WindowPadding.x - quit_w);
-    const float hy = ImGui::GetCursorScreenPos().y + style.FramePadding.y;
-    if (BarButton("Quit game")) ImGui::OpenPopup("##quit_confirm");
+    // Title, its line to the edge, the dashed rule.
     {
-        float x = ImGui::GetItemRectMin().x - 28.0f * s;
-        const float wb = ImGui::GetFontSize() * 0.96f + 8.0f * s + ImGui::CalcTextSize("Close").x;
-        const float wa = ImGui::GetFontSize() * 0.96f + 8.0f * s + ImGui::CalcTextSize("Select").x;
-        PadHint(dl, ImVec2(x - wb, hy), kPadB, "B", "Close", s);
-        PadHint(dl, ImVec2(x - wb - 24.0f * s - wa, hy), kPadA, "A", "Select", s);
+        const char *title = "\xE2\x80\xA2 Settings";
+        const float ts = kTitleSize * s;
+        const ImVec2 sz = Measure(g_bold, ts, title), at(L, wp.y + (head - sz.y) * 0.5f);
+        Text(dl, g_bold, ts, ImVec2(at.x + 2.0f * s, at.y + 2.0f * s), ImVec4(0, 0, 0, 0.30f), title);
+        Text(dl, g_bold, ts, at, kWhite, title);
+        const float ly = at.y + sz.y * 0.60f;
+        dl->AddRectFilled(ImVec2(at.x + sz.x + 24.0f * s, ly), ImVec2(we.x, ly + 2.0f * s), Col(kWhite, 0.9f));
+        Dashed(dl, ImVec2(L - 14.0f * s, wp.y + head), ImVec2(we.x - 24.0f * s, 0.0f), s);
     }
-    ImGui::Dummy(ImVec2(0.0f, 14.0f * s));
-    DrawQuitConfirm();
 
-    // Esc or the B button closes it, unless a list or the quit question is open.
-    // (Last frame's too: ImGui shuts a list on that same press before this runs.)
-    static bool popup_before;
-    const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
-    const bool close = !popup && !popup_before && !ImGui::IsAnyItemActive() &&
-                       (ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
-                        ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false));
-    popup_before = popup;
+    // Tabs: LB, the names (the open one on the bar), RB; a restart tag at the right.
+    {
+        const float y = wp.y + tabs_y, size = kTabSize * s;
+        float x = L;
+        x += Shoulder(dl, ImVec2(x, y + 8.0f * s), tabs_h - 16.0f * s, "LB", s) + 12.0f * s;
+        for (int i = 0; i < ntabs; ++i) {
+            const ImVec2 ts = Measure(g_font, size, tabs[i].name);
+            const ImVec2 a(x, y), b(x + ts.x + 36.0f * s, y + tabs_h);
+            const bool on = g_tab == i;
+            if (on)
+                dl->AddRectFilled(a, b, Col(kBar), tabs_h * 0.5f);
+            else if (!g_confirm && Hover(a, b))
+                dl->AddRectFilled(a, b, Col(kWhite, 0.5f), tabs_h * 0.5f);
+            Text(dl, g_font, size, ImVec2(x + 18.0f * s, y + (tabs_h - ts.y) * 0.5f), on ? kWhite : kInk,
+                 tabs[i].name);
+            if (!g_confirm && Clicked(a, b)) g_tab = i;
+            x = b.x + 6.0f * s;
+        }
+        Shoulder(dl, ImVec2(x + 6.0f * s, y + 8.0f * s), tabs_h - 16.0f * s, "RB", s);
+        if (g_restart_needed) {
+            const char *t = "Restart to apply";
+            const ImVec2 ts = Measure(g_font, kSmallSize * s, t);
+            const ImVec2 a(R - ts.x - 28.0f * s, y + 8.0f * s), b(R, y + tabs_h - 8.0f * s);
+            dl->AddRectFilled(a, b, Col(kWarn), (b.y - a.y) * 0.5f);
+            Text(dl, g_font, kSmallSize * s, ImVec2(a.x + 14.0f * s, a.y + (b.y - a.y - ts.y) * 0.5f), kInk, t);
+        }
+    }
+
+    // The list.
+    const Tab &tab = tabs[g_tab];
+    int &sel = g_sel[g_tab];
+    sel = tab.count ? std::clamp(sel, 0, tab.count - 1) : 0;
+    const float x0 = L - 14.0f * s, x1 = R;
+    if (tab.count == 0)
+        DrawKeys(dl, L, R, wp.y + list_y + 8.0f * s, s);
+    for (int i = 0; i < tab.count; ++i) {
+        const float y = wp.y + list_y + i * kRowH * s;
+        if (!g_confirm && MouseMoved() && Hover(ImVec2(x0, y), ImVec2(x1, y + kRowH * s))) sel = i;
+        bool hl, hr;
+        DrawItem(dl, tab.items[i], x0, x1, y, i == sel, s, &hl, &hr);
+        if (!g_confirm && (hl || hr)) {
+            sel = i;
+            Change(tab.items[i], hl ? -1 : +1, false);
+        }
+    }
+
+    // The foot: the chosen line's explanation, the button hints.
+    {
+        const float y = wp.y + strip_y, hs = kHelpSize * s;
+        dl->AddRectFilled(ImVec2(x0, y), ImVec2(we.x, y + strip_h), Col(kSlate), 28.0f * s,
+                          ImDrawFlags_RoundCornersLeft);
+        float hx = we.x - 34.0f * s;
+        const float hy = y + strip_h - hs - 22.0f * s;
+        struct { const ImVec4 *c; const char *l, *t; } hints[] = {
+            {&kPadY, "Y", "Quit game"}, {&kPadB, "B", "Close"}, {&kPadA, "A", "Change"}};
+        for (auto &h : hints) {
+            const float w = PadHint(dl, ImVec2(0, 0), *h.c, h.l, h.t, hs, s, false);
+            hx -= w;
+            PadHint(dl, ImVec2(hx, hy), *h.c, h.l, h.t, hs, s);
+            if (!g_confirm && h.l[0] == 'Y' && Clicked(ImVec2(hx, hy), ImVec2(hx + w, hy + hs * 1.2f))) {
+                g_confirm = true;
+                g_confirm_sel = 1;
+            }
+            hx -= 30.0f * s;
+        }
+        const char *help = tab.count ? tab.items[sel].help
+                                     : "The keyboard plays as the controller. F1 or Esc opens and closes this menu.";
+        Text(dl, g_font, hs, ImVec2(L, y + 18.0f * s), kWhite, help, (we.x - 60.0f * s) - L);
+    }
+
+    if (g_confirm) DrawConfirm(dl, wp, we, s);
+
+    // Keys and the controller.
+    const bool up = Pressed(ImGuiKey_UpArrow, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp);
+    const bool down = Pressed(ImGuiKey_DownArrow, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown);
+    const bool left = Pressed(ImGuiKey_LeftArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft);
+    const bool right = Pressed(ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight);
+    const bool accept = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
+                        ImGui::IsKeyPressed(ImGuiKey_Space, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false);
+    const bool back = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+    bool close = false;
+    if (g_confirm) {
+        if (up || down) g_confirm_sel ^= 1;
+        if (accept && g_confirm_sel == 0 && g_quit) g_quit();
+        if (accept || back) g_confirm = false;
+    } else {
+        if (tab.count && up) sel = (sel + tab.count - 1) % tab.count;
+        if (tab.count && down) sel = (sel + 1) % tab.count;
+        if (tab.count && (left || right)) Change(tab.items[sel], left ? -1 : +1, false);
+        if (tab.count && accept) Change(tab.items[sel], +1, true);
+        const bool shift = io.KeyShift;
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || (shift && ImGui::IsKeyPressed(ImGuiKey_Tab, false)))
+            g_tab = (g_tab + ntabs - 1) % ntabs;
+        else if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || ImGui::IsKeyPressed(ImGuiKey_Tab, false))
+            g_tab = (g_tab + 1) % ntabs;
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)) {
+            g_confirm = true;
+            g_confirm_sel = 1;
+        }
+        close = back;
+    }
+
     ImGui::End();
-    PopStyle();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
     if (close) SetOpen(false);
 }
 
@@ -612,21 +609,26 @@ void OverlayInit(const Nv2aVkOverlayInfo *info) {
     io.LogFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
 
-    // Segoe UI ships with Windows; ImGui's own font without it.
-    auto load = [&io](const char *file, float size) -> ImFont * {
+    // Nunito, compiled in; Segoe UI (which ships with Windows) if it would not load.
+    auto mem = [&io](const unsigned char *data, unsigned int size) -> ImFont * {
+        ImFontConfig cfg;
+        cfg.FontDataOwnedByAtlas = false;   // static data
+        return io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char *>(data), int(size), kRowSize, &cfg);
+    };
+    auto file = [&io](const char *name) -> ImFont * {
         char path[MAX_PATH];
-        snprintf(path, sizeof path, "C:\\Windows\\Fonts\\%s", file);
-        return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES ? io.Fonts->AddFontFromFileTTF(path, size)
+        snprintf(path, sizeof path, "C:\\Windows\\Fonts\\%s", name);
+        return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES ? io.Fonts->AddFontFromFileTTF(path, kRowSize)
                                                                    : nullptr;
     };
-    g_body = load("segoeui.ttf", kBodySize);
-    g_help = load("segoeui.ttf", kHelpSize);
-    g_title = load("seguisb.ttf", kTitleSize);
-    if (!g_body) g_body = io.Fonts->AddFontDefault();
-    if (!g_help) g_help = g_body;
-    if (!g_title) g_title = g_body;
-    io.FontDefault = g_body;
-    ImGui::GetStyle().FontSizeBase = kBodySize;
+    g_font = mem(g_font_nunito_SemiBold, g_font_nunito_SemiBold_size);
+    g_bold = mem(g_font_nunito_ExtraBold, g_font_nunito_ExtraBold_size);
+    if (!g_font) g_font = file("seguisb.ttf");
+    if (!g_bold) g_bold = file("segoeuib.ttf");
+    if (!g_font) g_font = io.Fonts->AddFontDefault();
+    if (!g_bold) g_bold = g_font;
+    io.FontDefault = g_font;
+    ImGui::GetStyle().FontSizeBase = kRowSize;
 
     ImGui_ImplSDL3_InitForVulkan(static_cast<SDL_Window *>(info->window));
 
@@ -650,6 +652,8 @@ void OverlayInit(const Nv2aVkOverlayInfo *info) {
     // SSX3_MENU_OPEN=1: open from the start (scripted checks have no keyboard).
     const char *open = getenv("SSX3_MENU_OPEN");
     if (g_ready && open && *open == '1') SetOpen(true);
+    const char *tab = getenv("SSX3_MENU_TAB");   // and on this tab (0 = Display)
+    if (tab) g_tab = atoi(tab);
 }
 
 int OverlayEvent(const void *ev) {

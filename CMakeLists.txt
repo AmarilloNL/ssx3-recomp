@@ -98,6 +98,22 @@ target_include_directories(ssx3_imgui PUBLIC ${IMGUI_DIR} ${IMGUI_DIR}/backends)
 target_link_libraries(ssx3_imgui PUBLIC SDL3::SDL3 Vulkan::Vulkan)
 target_link_libraries(${PROJECT_NAME} PRIVATE ssx3_imgui)
 
+# The menu's font, Nunito (third_party/fonts, SIL OFL 1.1), compiled in as byte
+# arrays so ssx3.exe needs no file beside it.
+set(SSX3_FONT_C "${CMAKE_CURRENT_BINARY_DIR}/ssx3_fonts.c")
+file(WRITE "${SSX3_FONT_C}" "/* generated from third_party/fonts by CMakeLists.txt */\n")
+foreach(_font SemiBold ExtraBold)
+    set(_ttf "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/Nunito-${_font}.ttf")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_ttf}")
+    file(READ "${_ttf}" _hex HEX)
+    file(SIZE "${_ttf}" _size)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _bytes "${_hex}")
+    file(APPEND "${SSX3_FONT_C}"
+         "const unsigned char g_font_nunito_${_font}[] = {${_bytes}};\n"
+         "const unsigned int g_font_nunito_${_font}_size = ${_size};\n")
+endforeach()
+target_sources(${PROJECT_NAME} PRIVATE "${SSX3_FONT_C}")
+
 # Include paths for generated recomp headers
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
