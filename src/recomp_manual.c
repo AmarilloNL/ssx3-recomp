@@ -237,3 +237,12 @@ void sub_00234BE0(void)
     g_ssx3_last_fence = SSX3_MEM32(g_esp + 4);  /* [esp] = return address */
     sub_00234BE0_gen();
 }
+
+/* The movie player's present (sub_00171410: the intro and other .mad movies,
+ * once per shown frame). Counted so the widescreen option shows those frames
+ * 4:3, pillarboxed, instead of stretched (ssx3_menu.cpp, per flip). */
+volatile long g_ssx3_movie_frames;
+void sub_00171410_enter(void)
+{
+    g_ssx3_movie_frames++;
+}

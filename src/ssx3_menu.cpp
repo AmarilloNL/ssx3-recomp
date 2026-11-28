@@ -27,6 +27,8 @@ extern "C" {
 #include "ssx3_menu.h"
 void xbox_InputSetBlocked(int blocked);
 void xbox_InputKeysClear(void);
+void xbox_SetPresentWide(int wide);
+extern volatile long g_ssx3_movie_frames;   // recomp_manual.c
 
 // The keyboard map (toolkit input/keyboard.h), for the Controls tab.
 typedef struct xbox_key_row {
@@ -51,6 +53,7 @@ struct Choice {
 const Choice kDisplayModes[] = {{"Windowed", NV2A_VK_DISPLAY_WINDOWED},
                                 {"Borderless fullscreen", NV2A_VK_DISPLAY_BORDERLESS},
                                 {"Fullscreen (exclusive)", NV2A_VK_DISPLAY_FULLSCREEN}};
+const Choice kAspect[] = {{"4:3  (original)", 0}, {"16:9  widescreen", 1}};
 const Choice kFpsCounter[] = {{"Off", NV2A_VK_HUD_OFF},
                               {"Frame rate", NV2A_VK_HUD_FPS},
                               {"Frame rate + frame time", NV2A_VK_HUD_BOTH},
@@ -85,7 +88,6 @@ bool g_ready;
 bool g_open;
 int g_tab;
 bool g_restart_needed;
-int g_vsync_start = -1;   // VSync as the window opened with it
 void (*g_quit)(void);
 SDL_Gamepad *g_pad;
 bool g_chord_held;
@@ -106,10 +108,14 @@ void SetOpen(bool open) {
     xbox_InputKeysClear();
 }
 
-void Changed(bool restart = false) {
+// The settings read only when the game starts, as it started with them.
+int g_vsync_start = -1, g_widescreen_start = -1;
+
+void Changed() {
     ssx3_settings_apply(0);
     ssx3_settings_save();
-    if (restart) g_restart_needed = true;
+    g_restart_needed = g_ssx3_settings.vsync != g_vsync_start ||
+                       g_ssx3_settings.widescreen != g_widescreen_start;
 }
 
 void PushStyle(float s) {
@@ -217,12 +223,13 @@ void DrawDisplayTab() {
     if (!BeginRows("##display")) return;
     Row("Display mode", "Borderless fills the screen without changing its mode.");
     if (Combo("##display_mode", &s.display_mode, kDisplayModes)) Changed();
+    Row("Aspect ratio", "16:9: the game draws the slopes wide, as on a widescreen TV (menus are stretched). Movies stay 4:3.");
+    if (Combo("##aspect", &s.widescreen, kAspect)) Changed();
     Row("VSync", "Waits for the screen's refresh: no tearing.");
     bool vsync = s.vsync != 0;
     if (ImGui::Checkbox("##vsync", &vsync)) {
         s.vsync = vsync ? 1 : 0;
-        Changed(s.vsync != g_vsync_start);
-        if (s.vsync == g_vsync_start) g_restart_needed = false;
+        Changed();
     }
     Row("FPS counter", "Shown in the top-left corner.");
     if (Combo("##fps", &s.fps_counter, kFpsCounter)) Changed();
@@ -466,6 +473,12 @@ int OverlayEvent(const void *ev) {
 }
 
 void OverlayDraw(void *cmd, void *view, uint32_t width, uint32_t height) {
+    // A movie frame since the last flip: the next one shows 4:3 (pillarboxed at
+    // 16:9); gameplay and menus are 16:9 frames (the renderer's mark).
+    static long movie_seen;
+    long movies = g_ssx3_movie_frames;
+    xbox_SetPresentWide(movies == movie_seen ? 1 : 0);
+    movie_seen = movies;
     if (!g_ready) return;
     SaveWindowRect();
     PollChord();
@@ -503,5 +516,6 @@ const Nv2aVkOverlay kOverlay = {OverlayInit, OverlayEvent, OverlayDraw};
 extern "C" void ssx3_menu_install(void (*quit)(void)) {
     g_quit = quit;
     g_vsync_start = g_ssx3_settings.vsync;
+    g_widescreen_start = g_ssx3_settings.widescreen;
     nv2a_vk_set_overlay(&kOverlay);
 }

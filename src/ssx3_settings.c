@@ -21,6 +21,7 @@ static const struct {
     { "anisotropy",   &g_ssx3_settings.anisotropy,   1, 16 },
     { "fps_counter",  &g_ssx3_settings.fps_counter,  0, 3 },
     { "vsync",        &g_ssx3_settings.vsync,        0, 1 },
+    { "widescreen",   &g_ssx3_settings.widescreen,   0, 1 },
     { "volume",       &g_ssx3_settings.volume,       0, 100 },
     { "window_x",     &g_ssx3_settings.win_x,        -100000, 100000 },
     { "window_y",     &g_ssx3_settings.win_y,        -100000, 100000 },
@@ -105,7 +106,8 @@ void ssx3_settings_apply(int at_startup)
     extern volatile int nv2a_vk_aniso;
 
     nv2a_vk_set_display_mode(s->display_mode);
-    nv2a_vk_set_render_scale((double)s->render_scale, 0);
+    /* wide: gameplay frames get 4/3 more columns, so 16:9 keeps square pixels */
+    nv2a_vk_set_render_scale((double)s->render_scale, s->widescreen);
     nv2a_vk_set_antialiasing(s->antialiasing);
     nv2a_vk_aniso = s->anisotropy;
     nv2a_vk_set_fps_hud(s->fps_counter);
@@ -113,6 +115,13 @@ void ssx3_settings_apply(int at_startup)
     if (at_startup) {
         if (!getenv("RECOMP_VSYNC") && !s->vsync)
             _putenv_s("RECOMP_VSYNC", "0");
+        /* Widescreen as the console's dashboard setting: the game draws its
+         * 3D view for 16:9 and the window is 16:9. Menus and the HUD are 4:3
+         * art, stretched as on a widescreen TV; movies are pillarboxed. */
+        if (s->widescreen && !getenv("RECOMP_VIDEO_WIDESCREEN") && !getenv("RECOMP_WIDESCREEN")) {
+            _putenv_s("RECOMP_VIDEO_WIDESCREEN", "1");
+            _putenv_s("RECOMP_WIDESCREEN", "16:9");
+        }
         if (s->win_w > 0 && s->win_h > 0)
             nv2a_vk_set_window_rect(s->win_x, s->win_y, s->win_w, s->win_h);
     }

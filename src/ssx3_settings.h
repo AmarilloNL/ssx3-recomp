@@ -14,6 +14,7 @@ typedef struct {
     int anisotropy;     /* 1 (off), 2, 4, 8, 16 */
     int fps_counter;    /* NV2A_VK_HUD_*: off, fps, fps + ms, ms */
     int vsync;          /* 1 on; read when the window opens (restart) */
+    int widescreen;     /* 1: 16:9, the console's widescreen setting (restart) */
     int volume;         /* 0..100 */
     int win_x, win_y, win_w, win_h;   /* the windowed rectangle; w = 0: default */
 } Ssx3Settings;
