@@ -34,6 +34,9 @@ Libraries
 ---------
   - SDL3 (https://libsdl.org), zlib License, Copyright (C) 1997-2026
     Sam Lantinga. Shipped as SDL3.dll.
+  - Dear ImGui 1.92.5 (https://github.com/ocornut/imgui), MIT License,
+    Copyright (c) 2014-2025 Omar Cornut: third_party/imgui (with its SDL3
+    and Vulkan back ends), unmodified. The F1 settings menu.
   - glslang and SPIRV-Tools from the LunarG Vulkan SDK, linked statically:
     glslang is BSD-3-Clause / MIT / Apache-2.0 (Khronos Group and others),
     SPIRV-Tools Apache-2.0 (Khronos Group). Their licence texts are in the

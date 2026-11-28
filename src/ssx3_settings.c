@@ -1,0 +1,119 @@
+/* ssx3_settings.c -- see ssx3_settings.h. */
+#include "ssx3_settings.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <windows.h>
+
+#include "nv2a_vk.h"
+#include "apu_xaudio2.h"
+
+Ssx3Settings g_ssx3_settings;
+
+static const struct {
+    const char *key;
+    int *value, lo, hi;
+} kKeys[] = {
+    { "display_mode", &g_ssx3_settings.display_mode, 0, 2 },
+    { "render_scale", &g_ssx3_settings.render_scale, 1, 4 },
+    { "antialiasing", &g_ssx3_settings.antialiasing, 0, 4 },
+    { "anisotropy",   &g_ssx3_settings.anisotropy,   1, 16 },
+    { "fps_counter",  &g_ssx3_settings.fps_counter,  0, 3 },
+    { "vsync",        &g_ssx3_settings.vsync,        0, 1 },
+    { "volume",       &g_ssx3_settings.volume,       0, 100 },
+    { "window_x",     &g_ssx3_settings.win_x,        -100000, 100000 },
+    { "window_y",     &g_ssx3_settings.win_y,        -100000, 100000 },
+    { "window_w",     &g_ssx3_settings.win_w,        0, 100000 },
+    { "window_h",     &g_ssx3_settings.win_h,        0, 100000 },
+};
+
+/* ssx3.ini next to ssx3.exe. */
+static void ini_path(wchar_t *out, DWORD n)
+{
+    DWORD len = GetModuleFileNameW(NULL, out, n);
+    wchar_t *slash;
+    if (!len || len >= n) {
+        wcscpy_s(out, n, L"ssx3.ini");
+        return;
+    }
+    slash = wcsrchr(out, L'\\');
+    if (slash)
+        slash[1] = 0;
+    else
+        out[0] = 0;
+    wcscat_s(out, n, L"ssx3.ini");
+}
+
+void ssx3_settings_load(void)
+{
+    wchar_t path[MAX_PATH];
+    char line[256];
+    FILE *f;
+    size_t i;
+
+    g_ssx3_settings.display_mode = NV2A_VK_DISPLAY_WINDOWED;
+    g_ssx3_settings.render_scale = 2;
+    g_ssx3_settings.antialiasing = NV2A_VK_AA_SMAA;
+    g_ssx3_settings.anisotropy = 16;
+    g_ssx3_settings.fps_counter = NV2A_VK_HUD_OFF;
+    g_ssx3_settings.vsync = 1;
+    g_ssx3_settings.volume = 100;
+
+    ini_path(path, MAX_PATH);
+    if (_wfopen_s(&f, path, L"r") || !f)
+        return;
+    while (fgets(line, sizeof line, f)) {
+        char *eq = strchr(line, '=');
+        if (!eq || line[0] == '#' || line[0] == ';')
+            continue;
+        *eq = 0;
+        for (i = 0; i < sizeof kKeys / sizeof kKeys[0]; i++) {
+            if (!strcmp(line, kKeys[i].key)) {
+                long v = strtol(eq + 1, NULL, 10);
+                if (v >= kKeys[i].lo && v <= kKeys[i].hi)
+                    *kKeys[i].value = (int)v;
+            }
+        }
+    }
+    fclose(f);
+    /* anisotropy is a power of two */
+    if (g_ssx3_settings.anisotropy & (g_ssx3_settings.anisotropy - 1))
+        g_ssx3_settings.anisotropy = 16;
+}
+
+void ssx3_settings_save(void)
+{
+    wchar_t path[MAX_PATH], tmp[MAX_PATH + 8];
+    FILE *f;
+    size_t i;
+
+    ini_path(path, MAX_PATH);
+    swprintf_s(tmp, MAX_PATH + 8, L"%s.tmp", path);
+    if (_wfopen_s(&f, tmp, L"w") || !f)
+        return;
+    fprintf(f, "# SSX 3 settings (F1 in the game). Changes there are saved here.\n");
+    for (i = 0; i < sizeof kKeys / sizeof kKeys[0]; i++)
+        fprintf(f, "%s=%d\n", kKeys[i].key, *kKeys[i].value);
+    if (fclose(f) == 0)
+        MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING);   /* never a half-written file */
+}
+
+void ssx3_settings_apply(int at_startup)
+{
+    const Ssx3Settings *s = &g_ssx3_settings;
+    extern volatile int nv2a_vk_aniso;
+
+    nv2a_vk_set_display_mode(s->display_mode);
+    nv2a_vk_set_render_scale((double)s->render_scale, 0);
+    nv2a_vk_set_antialiasing(s->antialiasing);
+    nv2a_vk_aniso = s->anisotropy;
+    nv2a_vk_set_fps_hud(s->fps_counter);
+    xa2_set_volume((float)s->volume / 100.0f);
+    if (at_startup) {
+        if (!getenv("RECOMP_VSYNC") && !s->vsync)
+            _putenv_s("RECOMP_VSYNC", "0");
+        if (s->win_w > 0 && s->win_h > 0)
+            nv2a_vk_set_window_rect(s->win_x, s->win_y, s->win_w, s->win_h);
+    }
+}

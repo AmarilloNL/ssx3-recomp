@@ -12,7 +12,7 @@ $vars = [ordered]@{
     SSX3_SAMPLE_SECS      = '10'
     RECOMP_AC97_READY     = '1'
     RECOMP_USB            = '1'
-    RECOMP_AUDIO_VOLUME   = '0.02'   # test runs stay quiet
+    RECOMP_AUDIO_VOLUME   = '0'      # test runs are muted
 }
 foreach ($kv in $Env) { $k, $v = $kv -split '=', 2; $vars[$k] = $v }
 foreach ($k in $vars.Keys) { Set-Item "env:$k" $vars[$k] }

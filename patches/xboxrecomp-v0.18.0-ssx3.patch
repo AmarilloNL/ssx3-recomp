@@ -114,10 +114,18 @@ index c366f49..807c0da 100644
  
      if (voice_should_mute(v)) return;
 diff --git a/src/apu/apu_xaudio2.c b/src/apu/apu_xaudio2.c
-index e725646..5defe80 100644
+index e725646..bd4f575 100644
 --- a/src/apu/apu_xaudio2.c
 +++ b/src/apu/apu_xaudio2.c
-@@ -101,6 +101,16 @@ int xa2_init(void)
+@@ -53,6 +53,7 @@ static int xa2_env_int(const char *name, int def, int lo, int hi)
+ 
+ static IXAudio2               *g_xa2 = NULL;
+ static IXAudio2MasteringVoice *g_xa2_master = NULL;
++static float s_xa2_gain = -1.0f;            /* xa2_set_volume; < 0 = not set */
+ static IXAudio2SourceVoice    *g_xa2_source = NULL;
+ /* One slot more than can be queued: with every buffer on the voice, the
+  * next one is staged in a slot the voice does not hold. With only
+@@ -101,6 +102,18 @@ int xa2_init(void)
          fprintf(stderr, "[XA2] CreateMasteringVoice failed: 0x%08lX\n", hr);
          goto fail;
      }
@@ -129,11 +137,48 @@ index e725646..5defe80 100644
 +            if (gain > 1.0f) gain = 1.0f;
 +            IXAudio2MasteringVoice_SetVolume(g_xa2_master, gain, XAUDIO2_COMMIT_NOW);
 +            fprintf(stderr, "[XA2] output volume %.3f\n", gain);
++        } else if (s_xa2_gain >= 0.0f) {
++            IXAudio2MasteringVoice_SetVolume(g_xa2_master, s_xa2_gain, XAUDIO2_COMMIT_NOW);
 +        }
 +    }
  
      wfx.wFormatTag      = WAVE_FORMAT_PCM;
      wfx.nChannels       = XA2_CHANNELS;
+@@ -162,6 +175,20 @@ void xa2_shutdown(void)
+     g_xa2_initialized = 0;
+ }
+ 
++/* Output gain 0..1 at run time (a port's volume option); before xa2_init it
++ * is kept and applied there. RECOMP_AUDIO_VOLUME set wins. */
++void xa2_set_volume(float gain)
++{
++    const char *v = getenv("RECOMP_AUDIO_VOLUME");
++    if (v && *v)
++        return;
++    if (gain < 0.0f) gain = 0.0f;
++    if (gain > 1.0f) gain = 1.0f;
++    s_xa2_gain = gain;
++    if (g_xa2_master)
++        IXAudio2MasteringVoice_SetVolume(g_xa2_master, gain, XAUDIO2_COMMIT_NOW);
++}
++
+ int xa2_is_active(void)
+ {
+     return g_xa2_initialized;
+diff --git a/src/apu/apu_xaudio2.h b/src/apu/apu_xaudio2.h
+index 583fc70..ab04d7a 100644
+--- a/src/apu/apu_xaudio2.h
++++ b/src/apu/apu_xaudio2.h
+@@ -20,6 +20,9 @@ int xa2_init(void);
+ /* Shut down XAudio2 and release all resources. */
+ void xa2_shutdown(void);
+ 
++/* Output gain 0..1 at run time (a port's volume option); RECOMP_AUDIO_VOLUME set wins. */
++void xa2_set_volume(float gain);
++
+ /* Returns 1 if XAudio2 is active. */
+ int xa2_is_active(void);
+ 
 diff --git a/src/kernel/CMakeLists.txt b/src/kernel/CMakeLists.txt
 index 84634eb..433b31e 100644
 --- a/src/kernel/CMakeLists.txt
@@ -504,10 +549,10 @@ index 0000000..c787872
 +
 +#endif /* XBOX_FRAME_TIME_H */
 diff --git a/src/kernel/kernel.h b/src/kernel/kernel.h
-index c2616e8..b7f8f29 100644
+index c2616e8..fb8fc68 100644
 --- a/src/kernel/kernel.h
 +++ b/src/kernel/kernel.h
-@@ -1327,4 +1327,20 @@ int xbox_VblankAckHeld(void);
+@@ -1327,4 +1327,22 @@ int xbox_VblankAckHeld(void);
  }
  #endif
  
@@ -521,6 +566,8 @@ index c2616e8..b7f8f29 100644
 +/* Program batches the pushbuffer executor should log, each run on the CPU
 + * for where its vertices land (pad script "vshlog[=n]"). */
 +extern volatile long g_xbox_vsh_log_request;
++/* A port menu holds the controller: the guest pad reads idle (usb_gamepad.c). */
++void xbox_InputSetBlocked(int blocked);
 +/* Run on the NV2A poll thread each pass: the renderer's own work there. */
 +extern void (*volatile g_xbox_nv2a_idle_hook)(void);
 +/* The port's window icon, a BMP kept for the run (window_icon.c). */
@@ -3380,10 +3427,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..3172003
+index 0000000..a606532
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8043 @@
+@@ -0,0 +1,8106 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -3551,6 +3598,9 @@ index 0000000..3172003
 + * pumps the window's events in vk_flip. */
 +static void (*s_key_handler)(int scancode, int down);
 +static void (*s_quit_handler)(void);
++static const char *s_win_title = "NV2A (Vulkan)";   /* nv2a_vk_set_window_title */
++static const Nv2aVkOverlay *s_overlay;              /* nv2a_vk_set_overlay */
++static int s_overlay_ready;
 +/* The renderer cannot start (nv2a_vk_set_fatal_handler): the port's exit, the
 + * message box title and a help line (e.g. the README's requirements link). */
 +static void (*s_fatal_handler)(void);
@@ -7171,7 +7221,7 @@ index 0000000..3172003
 +                }
 +                aspect = (float)xbox_video_aspect();   /* 4:3, 16:9, 16:10, 21:9 (2026-11-07) */
 +                int ww = (int)(wh * aspect + 0.5f);
-+                s_win = SDL_CreateWindow("NV2A (Vulkan)", ww, wh,
++                s_win = SDL_CreateWindow(s_win_title, ww, wh,
 +                                         SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
 +                s_win_thread = SDL_GetCurrentThreadID();
 +                if (!s_win) {
@@ -10527,6 +10577,61 @@ index 0000000..3172003
 +
 +static void win_events(int at_flip);
 +
++void nv2a_vk_set_window_title(const char *title)
++{
++    if (title && *title)
++        s_win_title = title;
++}
++
++void nv2a_vk_set_overlay(const Nv2aVkOverlay *overlay)
++{
++    s_overlay = overlay;
++}
++
++/* The port's overlay into the acquired swapchain image (PRESENT_SRC_KHR on
++ * both present paths by here): initialised before its first frame, then
++ * drawn in COLOR_ATTACHMENT_OPTIMAL and handed back for present. */
++static void overlay_draw(VkImage dst, uint32_t idx)
++{
++    VkImageMemoryBarrier b = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
++    VkImageSubresourceRange rg = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
++
++    if (!s_overlay || !s_overlay->draw || !s_win)
++        return;
++    if (!s_overlay_ready) {
++        Nv2aVkOverlayInfo info;
++        memset(&info, 0, sizeof info);
++        info.instance = s_inst;
++        info.physical_device = s_pd;
++        info.device = s_dev;
++        info.queue = s_queue;
++        info.window = s_win;
++        info.queue_family = s_qfam;
++        info.image_count = s_sc_count;
++        info.format = (uint32_t)s_sc_format;
++        info.api_version = VK_API_VERSION_1_3;
++        if (s_overlay->init)
++            s_overlay->init(&info);
++        s_overlay_ready = 1;
++    }
++    b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
++    b.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
++    b.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
++    b.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
++    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++    b.image = dst;
++    b.subresourceRange = rg;
++    vkCmdPipelineBarrier(s_cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
++                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, NULL, 0, NULL, 1, &b);
++    s_overlay->draw(s_cb, s_sc_views[idx], s_sc_extent.width, s_sc_extent.height);
++    b.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
++    b.dstAccessMask = 0;
++    b.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
++    b.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
++    vkCmdPipelineBarrier(s_cb, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
++                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &b);
++}
++
 +static void vk_flip(void)
 +{
 +    static int dump_every = -1;
@@ -10968,6 +11073,7 @@ index 0000000..3172003
 +            vkCmdPipelineBarrier(s_cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
 +                                 VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &b);
 +        presented:;
++            overlay_draw(dst, idx);
 +        }
 +    }
 +    VT("flip %u: submit (image %d)\n", s_frame, have_image);
@@ -11120,6 +11226,10 @@ index 0000000..3172003
 +            cur_moved = now_c - cur_idle_ns;
 +        }
 +        while (SDL_PollEvent(&e)) {
++            /* The port's overlay sees every event first; one it used is
++             * kept from the game's key handler (quit, focus and window
++             * events still run below). */
++            int used = s_overlay && s_overlay_ready && s_overlay->event && s_overlay->event(&e);
 +            switch (e.type) {
 +            case SDL_EVENT_MOUSE_MOTION:
 +            case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -11133,7 +11243,7 @@ index 0000000..3172003
 +            case SDL_EVENT_KEY_DOWN:
 +            case SDL_EVENT_KEY_UP:
 +                /* Edges only: auto-repeat would read as a held key anyway. */
-+                if (s_key_handler && !e.key.repeat)
++                if (s_key_handler && !e.key.repeat && !used)
 +                    s_key_handler((int)e.key.scancode, e.type == SDL_EVENT_KEY_DOWN);
 +                break;
 +            case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -11429,10 +11539,10 @@ index 0000000..3172003
 +}
 diff --git a/src/nv2a_vk/nv2a_vk.h b/src/nv2a_vk/nv2a_vk.h
 new file mode 100644
-index 0000000..881d39a
+index 0000000..9d68a30
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.h
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,199 @@
 +/* nv2a_vk.h -- Vulkan renderer for the pushbuffer executor (see nv2a_vk.c). */
 +#ifndef NV2A_VK_H
 +#define NV2A_VK_H
@@ -11604,6 +11714,32 @@ index 0000000..881d39a
 +int nv2a_vk_boot_begin(void);
 +int nv2a_vk_boot_frame(const uint8_t *bgra, int w, int h);
 +void nv2a_vk_boot_end(void);
++
++/* The window's title (UTF-8), before the window opens. Default "NV2A (Vulkan)". */
++void nv2a_vk_set_window_title(const char *title);
++
++/* PORT OVERLAY: the port's own UI (a settings menu) drawn over the picture,
++ * after the FPS counter, into the swapchain image. Every callback runs on the
++ * render thread. The handles are the renderer's (VkInstance, VkPhysicalDevice,
++ * VkDevice, VkQueue, SDL_Window *), as void * so this header needs neither
++ * Vulkan's nor SDL's; format is the swapchain's VkFormat.
++ *   init   once, before the first frame that draws it
++ *   event  every SDL_Event (const SDL_Event *); 1 = the overlay used it and
++ *          the game must not see it (keys; quit and window events still go on)
++ *   draw   per presented frame: cmd is the frame's VkCommandBuffer, view the
++ *          swapchain image's VkImageView in COLOR_ATTACHMENT_OPTIMAL; the
++ *          overlay begins and ends its own (dynamic) rendering; nothing to
++ *          draw is fine. Set before nv2a_vk_install. */
++typedef struct {
++    void *instance, *physical_device, *device, *queue, *window;
++    uint32_t queue_family, image_count, format, api_version;
++} Nv2aVkOverlayInfo;
++typedef struct {
++    void (*init)(const Nv2aVkOverlayInfo *info);
++    int  (*event)(const void *sdl_event);
++    void (*draw)(void *cmd, void *view, uint32_t width, uint32_t height);
++} Nv2aVkOverlay;
++void nv2a_vk_set_overlay(const Nv2aVkOverlay *overlay);
 +
 +#endif
 diff --git a/src/nv2a_vk/range_alloc.c b/src/nv2a_vk/range_alloc.c
@@ -31333,10 +31469,26 @@ index 0000000..20b96e6
 +
 +#endif
 diff --git a/src/usb/usb_gamepad.c b/src/usb/usb_gamepad.c
-index bd00f3f..726bcdb 100644
+index bd00f3f..7f0f652 100644
 --- a/src/usb/usb_gamepad.c
 +++ b/src/usb/usb_gamepad.c
-@@ -490,6 +490,40 @@ static void pad_live_poll(unsigned long t)
+@@ -221,6 +221,15 @@ int usb_gamepad_control(int pad, const UsbSetup *setup, uint8_t *out, int max)
+  * A real controller plugged into the PC drives this emulated one. */
+ #include "../input/xinput_xbox.h"
+ 
++/* Set by a port while its own menu has the controller (xbox_InputSetBlocked):
++ * the guest pad reads idle, still connected. */
++volatile long g_xbox_input_blocked;
++
++void xbox_InputSetBlocked(int blocked)
++{
++    g_xbox_input_blocked = blocked ? 1 : 0;
++}
++
+ /*
+  * The Xbox report is 20 bytes and fixed:
+  *
+@@ -490,6 +499,40 @@ static void pad_live_poll(unsigned long t)
                           && pending[2] == '-' ? pending[1] - '1' : 0;
                  unsigned long at = t > next_free[pd] ? t : next_free[pd];
                  pending[npending] = 0;
@@ -31377,3 +31529,14 @@ index bd00f3f..726bcdb 100644
                  snprintf(line, sizeof line, "%lu:%s", at, pending);
                  if (s_script_len >= PAD_SCRIPT_MAX - 1)
                      pad_script_compact(t);
+@@ -615,6 +658,10 @@ int usb_gamepad_report(int pad, uint8_t *out, int max)
+     }
+ 
+     g = &state.Gamepad;
++    if (g_xbox_input_blocked) {             /* a port menu is open: the pad is its own */
++        memset(g, 0, sizeof *g);
++        synth = 0;
++    }
+     out[2] = (uint8_t)((g->wButtons & 0xFF) | synth);
+     out[3] = (uint8_t)((g->wButtons >> 8) & 0xFF);
+     for (i = 0; i < 8; i++)

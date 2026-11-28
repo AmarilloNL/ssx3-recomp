@@ -40,6 +40,9 @@
 
 /* xboxrecomp runtime headers */
 #include <xbox/xboxrecomp.h>
+#include "nv2a_vk.h"
+#include "ssx3_settings.h"
+#include "ssx3_menu.h"
 #include <mmsystem.h>   /* timeBeginPeriod (profiler) */
 extern int recomp_dispatch_init(void);
 
@@ -715,6 +718,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         const char *pb = getenv("RECOMP_PB_EXEC");
         const char *r = getenv("SSX3_RENDERER");
         if (pb && *pb && *pb != '0' && !(r && !strcmp(r, "cpu"))) {
+            /* The F1 menu's settings (ssx3.ini next to the exe), before the
+             * window opens: VSync and the window's place are read there. */
+            ssx3_settings_load();
+            ssx3_settings_apply(1);
+            nv2a_vk_set_window_title("SSX 3");
+            ssx3_menu_install(ssx3_quit);
             nv2a_vk_set_key_handler(ssx3_vk_key_event);
             nv2a_vk_set_quit_handler(ssx3_quit);
             nv2a_vk_install();
