@@ -10,9 +10,9 @@
 </div>
 
 > [!WARNING]
-> **Early development, no release yet.** It boots, the menus and races run at 60 fps, but there is
-> no installer yet and things are still being fixed. Follow `#news` in the
-> [Discord](https://discord.gg/5GyEyDJ8BX) for updates.
+> **Early version (v0.1.0).** The menus, movies and races run at an even 60 fps, but things are
+> still being fixed. Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!CAUTION]
 > **You will need your own copy of SSX 3**, dumped from your own disc. This repository contains no
@@ -26,19 +26,36 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | --- | --- | --- |
 | SSX 3 (Europe) (En,Fr,De,Es) | original Xbox | `default.xbe` SHA-1 `1ad088aae763854a54a3f61dc53b13b972debdd1` |
 
+## Installing
+
+1. Download `ssx3-recomp.exe` from the [latest release](https://github.com/AmarilloNL/ssx3-recomp/releases/latest).
+2. Run it, choose your SSX 3 disc image (`.iso`) and a folder to install to, then **Install**.
+   The first time it installs the build tools it needs (Visual Studio Build Tools, LLVM, CMake,
+   Ninja, Python; Windows asks for permission) and recompiles the game on your PC: 10 to 30
+   minutes. Your disc's files are copied into that folder; nothing is downloaded from EA.
+3. **Play SSX 3**, or use the `SSX 3` shortcut on your desktop. Running `ssx3-recomp.exe` again
+   checks for updates.
+
+It also works with [RecompLauncher](https://recomplauncher.com) (`recomplauncher.json`).
+
+Your saves and settings stay in the install folder (`source\dist\SSX3\userdata` and `ssx3.toml`).
+
 ## Settings (F1)
 
-Press **F1** (or **Back + Start** on a controller) in the game. Every change is saved to
-`ssx3.toml` next to `ssx3.exe`.
+Press **F1** (or **Back + Start** on a controller) in the game: up/down picks a setting,
+left/right changes it, **B** or **Esc** closes the menu, **Y** quits the game. Every change is
+saved to `ssx3.toml` next to `ssx3.exe`.
 
 - **Display:** windowed / borderless / fullscreen, aspect ratio 4:3 or 16:9 widescreen, VSync,
   FPS counter
 - **Graphics:** render resolution 1x to 4x, anti-aliasing (FXAA, SMAA, MSAA 2x / 4x),
   texture filtering
 - **Audio:** volume
-- **Controls:** the keyboard layout
+- **Controls:** vibration
+- **Keyboard:** what each key does
 
-Saves are kept in `Documents\ssx3`.
+SSX 3 runs its game at 60 steps a second, so the frame rate is 60: faster would make the whole
+game run faster.
 
 ## Building from your disc (developers)
 
