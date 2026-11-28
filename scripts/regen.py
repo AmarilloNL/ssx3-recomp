@@ -1,9 +1,10 @@
 """Regenerate src/recomp/gen from the game's default.xbe.
 
-    py -3 scripts/regen.py [--full] [--xbe <default.xbe>]
+    py -3 scripts/regen.py [--full] [--xbe <default.xbe>] [--toolkit <xboxrecomp>]
 
-  --full   also re-run the analysis (after changing config/seed_functions.json)
-  --xbe    the XBE to lift (default game-dump/xbox-eu/default.xbe)
+  --full     also re-run the analysis (after changing config/seed_functions.json)
+  --xbe      the XBE to lift (default game-dump/xbox-eu/default.xbe)
+  --toolkit  the xboxrecomp toolkit (default tools/xboxrecomp)
 
 Only files whose contents changed are copied, so the next build is
 incremental. Needs the toolkit in tools/xboxrecomp (its Python tools).
@@ -33,9 +34,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--full", action="store_true")
     ap.add_argument("--xbe", default=os.path.join(ROOT, "game-dump", "xbox-eu", "default.xbe"))
+    ap.add_argument("--toolkit", default=os.path.join(ROOT, "tools", "xboxrecomp"),
+                    help="the xboxrecomp toolkit (default tools/xboxrecomp)")
     a = ap.parse_args()
     xbe = os.path.abspath(a.xbe)
-    tools = os.path.join(ROOT, "tools", "xboxrecomp")
+    tools = os.path.abspath(a.toolkit)
     tmp = os.path.join(ROOT, "build", "gen-tmp")
     gen = os.path.join(ROOT, "src", "recomp", "gen")
 

@@ -8,3 +8,6 @@ recomp.log
 build-*.log
 build.log
 build-msvc/
+installer/*.zip
+build-player/
+build-ssx3.log
