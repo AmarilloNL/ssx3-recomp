@@ -118,6 +118,7 @@ void ssx3_settings_apply(int at_startup)
     nv2a_vk_set_antialiasing(s->antialiasing);
     nv2a_vk_aniso = s->anisotropy;
     nv2a_vk_set_fps_hud(s->fps_counter);
+    nv2a_vk_set_present_pace(60);     /* the game's frame clock: 60 a second, in whole ms */
     xa2_set_volume((float)s->volume / 100.0f);
     xbox_InputSetRumble(s->vibration);
     if (at_startup) {

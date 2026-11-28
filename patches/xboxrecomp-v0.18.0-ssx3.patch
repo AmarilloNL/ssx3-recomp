@@ -3520,10 +3520,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..cde8573
+index 0000000..854dd63
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8105 @@
+@@ -0,0 +1,8206 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -10724,6 +10724,106 @@ index 0000000..cde8573
 +                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &b);
 +}
 +
++/* Present pacing (nv2a_vk_set_present_pace). A title that clocks its frames
++ * with whole-millisecond timers (SSX 3: 16, 17, 17 ms, 60 a second on average)
++ * flips unevenly, and on the console the vblank evens that out: each frame
++ * appears on a 60 Hz edge. Here a frame went to the screen as soon as it was
++ * done, so the 1 ms steps and timer wake-up jitter reached high-refresh
++ * displays as judder (a frame one refresh early or late): 66-80% of SSX 3's
++ * presents were within 1 ms of 16.67 ms, 98-99% with this.
++ *
++ * Each present waits for its slot on an exact grid at the title's rate. The
++ * grid follows the title's own rhythm: a frame up to 1.5 ms late is shown at
++ * once and the grid moves to it; a later one (a hitch, after which the title
++ * catches up to its old rhythm) is shown at once and leaves the grid alone,
++ * unless four come late in a row or one is a whole slot late (the rhythm
++ * itself moved). Every two seconds, when 95% of the frames waited more than
++ * a millisecond, the grid comes back that much earlier, so a frame waits
++ * about 1.5 ms. Only while the title runs at that rate (its average flip
++ * interval within 1.5 ms of the slot): movies, loading screens and slow
++ * scenes present as they come. RECOMP_PRESENT_PACE=0 turns it off. */
++static uint64_t s_pace_ns;              /* the slot, 0: off */
++
++void nv2a_vk_set_present_pace(int hz)
++{
++    const char *e = getenv("RECOMP_PRESENT_PACE");
++    if (e && *e == '0') hz = 0;
++    s_pace_ns = hz > 0 ? 1000000000ull / (uint64_t)hz : 0;
++}
++
++static int pace_cmp(const void *a, const void *b)
++{
++    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
++    return x < y ? -1 : x > y;
++}
++
++static void present_pace(void)
++{
++    enum { WIN = 120 };
++    static uint64_t next, last_in, last_out, log_t0, waits[WIN];
++    static double avg_in;
++    static unsigned win_n, late_run, n_out, n_even, waits_us_sum;
++    static int log = -1;
++    const uint64_t P = s_pace_ns, TOL = 1500000ull;
++    uint64_t now = hz_now(), wait = 0, out;
++
++    if (log < 0) {
++        const char *e = getenv("RECOMP_FPS_LOG");
++        log = e && *e == '1';
++    }
++    if (P) {
++        uint64_t in = last_in ? now - last_in : P;
++        if (in > 100000000ull) in = 100000000ull;
++        avg_in = avg_in ? avg_in * 0.95 + (double)in * 0.05 : (double)P;
++    }
++    last_in = now;
++    if (P && fabs(avg_in - (double)P) < 1500000.0) {
++        if (!next || (now < next && next - now > P)) {
++            next = now;                                     /* first, or far early: start here */
++        } else if (now >= next) {
++            uint64_t late = now - next;                     /* shown at once */
++            if (late <= TOL || ++late_run >= 4 || late >= P) {
++                next = now;                                 /* the rhythm moved: follow it */
++                late_run = 0;
++            }
++        } else {
++            wait = next - now;
++            late_run = 0;
++            SDL_DelayPrecise(wait);
++        }
++        waits[win_n] = wait;
++        if (++win_n == WIN) {                               /* most waited long: come back earlier */
++            uint64_t s[WIN];
++            memcpy(s, waits, sizeof s);
++            qsort(s, WIN, sizeof s[0], pace_cmp);
++            if (s[WIN / 20] > 1000000ull) next -= s[WIN / 20] - 500000ull;
++            win_n = 0;
++        }
++        next += P;
++    } else {
++        next = 0;
++        late_run = 0;
++    }
++    if (log) {
++        out = hz_now();
++        if (last_out) {
++            uint64_t d = out - last_out, ref = P ? P : 16666667ull;
++            n_out++;
++            if (d + 1000000ull >= ref && d <= ref + 1000000ull) n_even++;
++            waits_us_sum += (unsigned)(wait / 1000u);
++        }
++        last_out = out;
++        if (!log_t0) log_t0 = out;
++        if (out - log_t0 >= 5000000000ull && n_out) {
++            fprintf(stderr, "[pace] %s: %u presents, %.1f%% within 1 ms of %.2f ms, average wait %.2f ms\n",
++                    !P ? "off" : next ? "pacing" : "not at the rate", n_out, 100.0 * n_even / n_out,
++                    (P ? P : 16666667ull) / 1e6, waits_us_sum / 1000.0 / n_out);
++            n_out = n_even = waits_us_sum = 0;
++            log_t0 = out;
++        }
++    }
++}
++
 +static void vk_flip(void)
 +{
 +    static int dump_every = -1;
@@ -11195,6 +11295,7 @@ index 0000000..cde8573
 +        pi.pSwapchains = &s_swapchain;
 +        pi.pImageIndices = &idx;
 +        VT("flip %u: vkQueuePresentKHR\n", s_frame);
++        present_pace();
 +        xbox_ft_push(FT_PRESENT);
 +        pr = vkQueuePresentKHR(s_queue, &pi);
 +        xbox_ft_pop();
@@ -11631,10 +11732,10 @@ index 0000000..cde8573
 +}
 diff --git a/src/nv2a_vk/nv2a_vk.h b/src/nv2a_vk/nv2a_vk.h
 new file mode 100644
-index 0000000..9d68a30
+index 0000000..02856f8
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.h
-@@ -0,0 +1,199 @@
+@@ -0,0 +1,202 @@
 +/* nv2a_vk.h -- Vulkan renderer for the pushbuffer executor (see nv2a_vk.c). */
 +#ifndef NV2A_VK_H
 +#define NV2A_VK_H
@@ -11700,6 +11801,9 @@ index 0000000..9d68a30
 + * RECOMP_FPS_HUD set in the environment overrides it (1 = both, fps, ms, 0). */
 +enum { NV2A_VK_HUD_OFF, NV2A_VK_HUD_FPS, NV2A_VK_HUD_BOTH, NV2A_VK_HUD_MS };
 +void nv2a_vk_set_fps_hud(int mode);
++/* Present each frame on an exact grid at hz while the title runs at that rate
++ * (0: off, the default). RECOMP_PRESENT_PACE=0 overrides. */
++void nv2a_vk_set_present_pace(int hz);
 +
 +/* "Menus stretched" (aspect-ratio rule, porting_guide.md M6): with 16:9 on,
 + * frames the port marked 4:3 (xbox_SetPresentWide(0): menus, movies) are
