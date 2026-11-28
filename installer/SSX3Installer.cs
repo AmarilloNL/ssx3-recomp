@@ -1085,7 +1085,7 @@ class InstallerForm : Form {
   void BuildGame(Panel p) {
     int x = Th.D(40), w = PageWidth;
     p.Controls.Add(Th.Label("Your game", Th.Semi(17f), Th.Text, x, Th.D(26), w, Th.D(40)));
-    p.Controls.Add(Th.Label("Pick the disc image you made from your own SSX 3 disc. SSX 3 is built in the folder this program is in.",
+    p.Controls.Add(Th.Label("Pick the disc image you made from your own SSX 3 disc. It is built in this program's folder.",
                             Th.F(10.5f, FontStyle.Regular), Th.Dim, x, Th.D(70), w, Th.D(24)));
 
     isoHint = AddPathRow(p, "Your SSX 3: disc image (.iso) or extracted default.xbe", isoField, Th.D(104), "Browse...", BrowseIso);
