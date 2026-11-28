@@ -29,7 +29,7 @@
         "license": { "name": "Microsoft Visual Studio license terms", "url": "https://visualstudio.microsoft.com/license-terms/" }
       }
     ],
-    "version": "0.1.1",
+    "version": "0.2.0",
     "done": ["{install}/source/dist/SSX3/ssx3.exe"]
   },
   "saves": [
