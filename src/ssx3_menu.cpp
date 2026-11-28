@@ -70,19 +70,30 @@ const Choice kAntiAliasing[] = {{"Off", NV2A_VK_AA_OFF},
 const Choice kAniso[] = {{"Off", 1}, {"2x", 2}, {"4x", 4}, {"8x", 8}, {"16x  (recommended)", 16}};
 const char *const kTabs[] = {"Display", "Graphics", "Audio", "Controls"};
 
-const ImVec4 kAccent(0.36f, 0.82f, 0.96f, 1.0f);
-const ImVec4 kAccentDim(0.20f, 0.52f, 0.66f, 1.0f);
-const ImVec4 kText(0.90f, 0.95f, 0.98f, 1.0f);
-const ImVec4 kTextDim(0.55f, 0.65f, 0.72f, 1.0f);
-const ImVec4 kWarn(1.0f, 0.78f, 0.30f, 1.0f);
+// The look: a snowy-mountain resort's -- bright orange banners and selection
+// bars over deep navy panels, sky blue lines, white bold italic headings.
+const ImVec4 kOrange(0.97f, 0.49f, 0.13f, 1.0f);
+const ImVec4 kOrangeHot(1.0f, 0.62f, 0.25f, 1.0f);
+const ImVec4 kOrangeDeep(0.78f, 0.33f, 0.06f, 1.0f);
+const ImVec4 kSky(0.55f, 0.80f, 0.96f, 1.0f);
+const ImVec4 kIce(0.88f, 0.95f, 1.0f, 1.0f);
+const ImVec4 kNavy(0.03f, 0.09f, 0.18f, 0.95f);
+const ImVec4 kNavy2(0.06f, 0.16f, 0.29f, 1.0f);
+const ImVec4 kNavy3(0.10f, 0.23f, 0.40f, 1.0f);
+const ImVec4 kText(1.0f, 1.0f, 1.0f, 1.0f);
+const ImVec4 kTextDim(0.86f, 0.93f, 1.0f, 0.92f);
+const ImVec4 kWarn(1.0f, 0.80f, 0.35f, 1.0f);
 
 // Fonts are made for a 1440p screen and scaled to the window's height.
 constexpr float kDesignHeight = 1440.0f;
 constexpr float kBodySize = 30.0f;
-constexpr float kTitleSize = 46.0f;
+constexpr float kHelpSize = 24.0f;
+constexpr float kTitleSize = 50.0f;
+constexpr float kTabSize = 30.0f;
 
-ImFont *g_body;
-ImFont *g_title;
+ImFont *g_body;    // bold: the settings
+ImFont *g_help;    // regular: their explanations
+ImFont *g_title;   // black italic: banner and tabs
 VkFormat g_format;
 bool g_ready;
 bool g_open;
@@ -121,45 +132,61 @@ void Changed() {
                        g_ssx3_settings.widescreen != g_widescreen_start;
 }
 
+ImU32 Col(const ImVec4 &c, float alpha = 1.0f) {
+    return ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, c.w * alpha));
+}
+
 void PushStyle(float s) {
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.035f, 0.06f, 0.09f, 0.97f));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(kAccentDim.x, kAccentDim.y, kAccentDim.z, 0.6f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, kNavy);
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(kSky.x, kSky.y, kSky.z, 0.55f));
     ImGui::PushStyleColor(ImGuiCol_Text, kText);
     ImGui::PushStyleColor(ImGuiCol_TextDisabled, kTextDim);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.09f, 0.14f, 0.20f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.13f, 0.21f, 0.29f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.16f, 0.27f, 0.37f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(0.07f, 0.11f, 0.16f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4(0.18f, 0.40f, 0.52f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_TabSelected, ImVec4(0.14f, 0.34f, 0.45f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.28f, 0.38f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.42f, 0.55f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, kAccentDim);
-    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.14f, 0.34f, 0.45f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.18f, 0.42f, 0.55f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, kAccentDim);
-    ImGui::PushStyleColor(ImGuiCol_CheckMark, kAccent);
-    ImGui::PushStyleColor(ImGuiCol_SliderGrab, kAccentDim);
-    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, kAccent);
-    ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4(kAccentDim.x, kAccentDim.y, kAccentDim.z, 0.35f));
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.05f, 0.08f, 0.12f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, kNavy2);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, kNavy3);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, kOrangeDeep);
+    ImGui::PushStyleColor(ImGuiCol_Tab, kNavy2);
+    ImGui::PushStyleColor(ImGuiCol_TabHovered, kNavy3);
+    ImGui::PushStyleColor(ImGuiCol_TabSelected, kOrange);
+    ImGui::PushStyleColor(ImGuiCol_Button, kOrange);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kOrangeHot);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, kOrangeDeep);
+    ImGui::PushStyleColor(ImGuiCol_Header, kOrange);
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, kOrangeHot);
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, kOrangeDeep);
+    ImGui::PushStyleColor(ImGuiCol_CheckMark, kOrange);
+    ImGui::PushStyleColor(ImGuiCol_SliderGrab, kOrange);
+    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, kOrangeHot);
+    ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4(kSky.x, kSky.y, kSky.z, 0.40f));
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.04f, 0.11f, 0.22f, 0.98f));
     ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(1.0f, 1.0f, 1.0f, 0.03f));
     ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.14f, 0.34f, 0.45f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.18f, 0.42f, 0.55f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, kAccentDim);
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, kAccent);
-    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0.0f, 0.0f, 0.0f, 0.45f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 6.0f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 6.0f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_TabRounding, 6.0f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(32.0f * s, 26.0f * s));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, kNavy3);
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, kOrangeDeep);
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, kOrange);
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, kIce);
+    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0.0f, 0.02f, 0.06f, 0.55f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 4.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 3.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 3.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_TabRounding, 3.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(32.0f * s, 22.0f * s));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14.0f * s, 9.0f * s));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(14.0f * s, 12.0f * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(8.0f * s, 9.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(10.0f * s, 8.0f * s));
+}
+
+// A slanted band: the banner and tabs' shape (top edge longer, sloping right side).
+void Slant(ImDrawList *dl, ImVec2 a, ImVec2 b, float slant, ImU32 col) {
+    dl->AddQuadFilled(ImVec2(a.x, a.y), ImVec2(b.x + slant, a.y), ImVec2(b.x, b.y), ImVec2(a.x - slant, b.y), col);
+}
+
+// The row of the setting being pointed at or moved to gets the orange bar,
+// as the game's own menus highlight theirs.
+void RowFocus() {
+    if (ImGui::IsItemHovered() || ImGui::IsItemFocused() || ImGui::IsItemActive())
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, Col(kOrange, 0.88f));
 }
 
 constexpr int kStyleColors = 28;
@@ -178,7 +205,7 @@ void Row(const char *label, const char *help) {
     ImGui::TextUnformatted(label);
     if (help) {
         ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
-        ImGui::PushFont(nullptr, kBodySize * 0.82f);
+        ImGui::PushFont(g_help, kHelpSize);
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted(help);
         ImGui::PopTextWrapPos();
@@ -215,6 +242,7 @@ bool Combo(const char *id, int *value, const Choice (&choices)[N], bool (*fits)(
         }
         ImGui::EndCombo();
     }
+    RowFocus();
     return changed;
 }
 
@@ -230,7 +258,9 @@ void DrawDisplayTab() {
     if (Combo("##aspect", &s.widescreen, kAspect)) Changed();
     Row("VSync", "Waits for the screen's refresh: no tearing.");
     bool vsync = s.vsync != 0;
-    if (ImGui::Checkbox("##vsync", &vsync)) {
+    bool vsync_changed = ImGui::Checkbox("##vsync", &vsync);
+    RowFocus();
+    if (vsync_changed) {
         s.vsync = vsync ? 1 : 0;
         Changed();
     }
@@ -256,7 +286,9 @@ void DrawAudioTab() {
     if (!BeginRows("##audio")) return;
     Row("Volume", "All of the game's sound and music.");
     int v = s.volume;
-    if (ImGui::SliderInt("##volume", &v, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp) && v != s.volume) {
+    bool moved = ImGui::SliderInt("##volume", &v, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    RowFocus();
+    if (moved && v != s.volume) {
         s.volume = v;
         Changed();
     }
@@ -268,7 +300,9 @@ void DrawControlsTab() {
     if (BeginRows("##controls")) {
         Row("Vibration", "The controller rumbles when the game asks for it.");
         bool on = s.vibration != 0;
-        if (ImGui::Checkbox("##vibration", &on)) {
+        bool flipped = ImGui::Checkbox("##vibration", &on);
+        RowFocus();
+        if (flipped) {
             s.vibration = on ? 1 : 0;
             Changed();
         }
@@ -278,8 +312,10 @@ void DrawControlsTab() {
     ImGui::TextWrapped("Controllers work as they are. Back + Start (or F1) opens this menu.");
     ImGui::PopStyleColor();
     ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Text, kAccent);
+    ImGui::PushStyleColor(ImGuiCol_Text, kSky);
+    ImGui::PushFont(g_title, kTabSize);
     ImGui::SeparatorText("KEYBOARD");
+    ImGui::PopFont();
     ImGui::PopStyleColor();
     if (!ImGui::BeginTable("##keys", 4, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_RowBg))
         return;
@@ -325,29 +361,47 @@ void DrawMenu() {
                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize |
                      ImGuiWindowFlags_NoSavedSettings);
 
-    // Header: title left, close hint right.
+    // Header: a slanted orange banner across the top, the close hint at its right.
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const ImVec2 wp = ImGui::GetWindowPos();
+    const float ww = ImGui::GetWindowWidth();
+    const float bh = kTitleSize * s * 1.35f;
+    Slant(dl, wp, ImVec2(wp.x + ww * 0.62f, wp.y + bh), bh * 0.45f, Col(kOrange));
+    dl->AddRectFilled(ImVec2(wp.x, wp.y + bh), ImVec2(wp.x + ww, wp.y + bh + 3.0f * s), Col(kSky, 0.8f));
+    ImGui::SetCursorPosY((bh - kTitleSize * s) * 0.5f);
     ImGui::PushFont(g_title, kTitleSize);
-    ImGui::TextColored(kAccent, "SSX 3");
-    ImGui::SameLine();
-    ImGui::TextUnformatted("SETTINGS");
+    ImGui::TextUnformatted("SSX 3  SETTINGS");
     ImGui::PopFont();
-    const char *hint = "F1 / Esc  -  Back + Start";
+    const char *hint = "F1 / Esc  \xC2\xB7  Back + Start";
+    ImGui::PushFont(g_help, kHelpSize);
     ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(hint).x);
-    ImGui::AlignTextToFramePadding();
+    ImGui::SetCursorPosY((bh - ImGui::GetTextLineHeight()) * 0.5f);
     ImGui::TextDisabled("%s", hint);
-    ImGui::Spacing();
+    ImGui::PopFont();
+    ImGui::SetCursorPosY(bh + 18.0f * s);
 
-    if (ImGui::BeginTabBar("##tabs")) {
-        for (int i = 0; i < int(std::size(kTabs)); ++i) {
-            char label[32];
-            snprintf(label, sizeof label, "  %s  ", kTabs[i]);
-            if (ImGui::BeginTabItem(label)) {
-                g_tab = i;
-                ImGui::EndTabItem();
-            }
-        }
-        ImGui::EndTabBar();
+    // Tabs: slanted, the open one orange. LB / RB switch them on a controller.
+    const int tabs = int(std::size(kTabs));
+    ImGui::PushFont(g_title, kTabSize);
+    for (int i = 0; i < tabs; ++i) {
+        char id[16];
+        snprintf(id, sizeof id, "##tab%d", i);
+        const ImVec2 text = ImGui::CalcTextSize(kTabs[i]);
+        const ImVec2 size(text.x + 44.0f * s, text.y + 14.0f * s);
+        if (i) ImGui::SameLine(0.0f, 10.0f * s);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        if (ImGui::InvisibleButton(id, size)) g_tab = i;
+        const bool on = g_tab == i, hot = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+        Slant(dl, at, ImVec2(at.x + size.x - 8.0f * s, at.y + size.y), 8.0f * s,
+              on ? Col(kOrange) : hot ? Col(kNavy3) : Col(kNavy2));
+        dl->AddText(ImVec2(at.x + 22.0f * s, at.y + 7.0f * s), on ? Col(kText) : Col(kTextDim), kTabs[i]);
     }
+    ImGui::PopFont();
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) g_tab = (g_tab + tabs - 1) % tabs;
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) g_tab = (g_tab + 1) % tabs;
+    const float pad = ImGui::GetStyle().WindowPadding.x, line = ImGui::GetCursorScreenPos().y;
+    dl->AddRectFilled(ImVec2(wp.x + pad, line), ImVec2(wp.x + ww - pad, line + 3.0f * s), Col(kOrange));
+    ImGui::Dummy(ImVec2(0.0f, 8.0f * s));
     // Every tab the same height, so the window keeps its size between tabs.
     const ImGuiStyle &style = ImGui::GetStyle();
     float row = ImGui::GetFrameHeight() + ImGui::GetTextLineHeight() * 0.82f + style.CellPadding.y * 2.0f +
@@ -432,12 +486,17 @@ void OverlayInit(const Nv2aVkOverlayInfo *info) {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
 
     // Segoe UI ships with Windows; ImGui's own font without it.
-    const char *body = "C:\\Windows\\Fonts\\segoeui.ttf";
-    const char *title = "C:\\Windows\\Fonts\\segoeuib.ttf";
-    if (GetFileAttributesA(body) != INVALID_FILE_ATTRIBUTES) g_body = io.Fonts->AddFontFromFileTTF(body, kBodySize);
-    if (GetFileAttributesA(title) != INVALID_FILE_ATTRIBUTES)
-        g_title = io.Fonts->AddFontFromFileTTF(title, kTitleSize);
+    auto load = [&io](const char *file, float size) -> ImFont * {
+        char path[MAX_PATH];
+        snprintf(path, sizeof path, "C:\\Windows\\Fonts\\%s", file);
+        return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES ? io.Fonts->AddFontFromFileTTF(path, size)
+                                                                   : nullptr;
+    };
+    g_body = load("segoeuib.ttf", kBodySize);
+    g_help = load("segoeui.ttf", kHelpSize);
+    g_title = load("seguibli.ttf", kTitleSize);
     if (!g_body) g_body = io.Fonts->AddFontDefault();
+    if (!g_help) g_help = g_body;
     if (!g_title) g_title = g_body;
     io.FontDefault = g_body;
     ImGui::GetStyle().FontSizeBase = kBodySize;
