@@ -1389,6 +1389,48 @@ index 57e8f8e..1ddf844 100644
          volatile uint32_t *r = xbox_Nv2aRegPtr(0x400B10);
  
          if (!r)
+diff --git a/src/kernel/nv2a_pb_scan.c b/src/kernel/nv2a_pb_scan.c
+index 5fab4c3..f487946 100644
+--- a/src/kernel/nv2a_pb_scan.c
++++ b/src/kernel/nv2a_pb_scan.c
+@@ -478,6 +478,16 @@ int nv2a_pb_dma_walk(void)
+ static int s_in_call;
+ int nv2a_pb_scan_in_call(void) { return s_in_call; }
+ 
++/* The JUMP that ended the last segment, outside a call: at a ring wrap, where
++ * the ring really restarts (the caller scans on from there). */
++static uint32_t s_seg_jump;
++static int      s_seg_jumped;
++int nv2a_pb_scan_segment_jump(uint32_t *target)
++{
++    *target = s_seg_jump;
++    return s_seg_jumped;
++}
++
+ static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
+                                 uint32_t *jumps, uint32_t *unknown)
+ {
+@@ -493,8 +503,11 @@ static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
+             uint32_t target = (w & 3u) == 1u ? (w & 0xFFFFFFFCu)
+                                              : (w & 0x1FFFFFFCu);
+             (*jumps)++;
+-            if (!in_call)
++            if (!in_call) {
++                s_seg_jump = target & 0x0FFFFFFFu;
++                s_seg_jumped = 1;
+                 break;                        /* the ring: a jump ends it */
++            }
+             va = 0x80000000u | (target & 0x0FFFFFFFu);
+             end_va = va + 0x400000u;
+             continue;
+@@ -548,6 +561,7 @@ void nv2a_pb_scan_segment(uint32_t start_va, uint32_t end_va)
+         extern void nv2a_pb_exec_walk_begin(void);
+         nv2a_pb_exec_walk_begin();      /* the flip hold's vblank */
+     }
++    s_seg_jumped = 0;
+     words = pb_walk_segment(start_va, end_va, 0, &jumps, &unknown);
+ 
+     s_tot_words += words;
 diff --git a/src/kernel/nv2a_vsh_interp.c b/src/kernel/nv2a_vsh_interp.c
 index c7fd25d..44076e6 100644
 --- a/src/kernel/nv2a_vsh_interp.c
@@ -1972,7 +2014,7 @@ index 0000000..78f0d76
 +    return s_window_icon;
 +}
 diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
-index 0f1c02e..077d975 100644
+index 0f1c02e..251b222 100644
 --- a/src/kernel/xbox_memory_layout.c
 +++ b/src/kernel/xbox_memory_layout.c
 @@ -20,6 +20,7 @@
@@ -2005,7 +2047,56 @@ index 0f1c02e..077d975 100644
          dsp_ack_tick();
          poke_tick();
          counter_mirrors_tick();
-@@ -1584,13 +1593,22 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+@@ -1558,23 +1567,39 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+                         /* The segment scan, the default: the bytes between
+                          * the previous PUT and this one. The pushbuffer is a
+                          * ring, so PUT coming back below where it was is a
+-                         * wrap, not a rewind; the ring's bounds are learned
+-                         * from the lowest and highest PUT seen. */
++                         * wrap, not a rewind. D3D ends the lap with a JUMP
++                         * to the ring's start, and the commands before it
++                         * can run past any PUT seen so far: the tail is
++                         * walked up to that JUMP and the head from its
++                         * target. Bounding the two by the highest and lowest
++                         * PUT seen dropped what lay beyond them -- a few
++                         * draws a lap (SSX 3: the logo or half the sky gone
++                         * for a frame, about once a second). The lowest and
++                         * highest PUT stay as the fallback when the tail has
++                         * no JUMP. */
++                        extern int nv2a_pb_scan_segment_jump(uint32_t *target);
+                         static uint32_t put_lo, put_hi;
++                        uint32_t head;
+                         if (!put_lo || put < put_lo) put_lo = put;
+                         if (put > put_hi) put_hi = put;
+                         if (last_put && put > last_put) {
+                             nv2a_pb_scan_segment(XBOX_CONTIG_BASE | (last_put & 0x0FFFFFFFu),
+                                                  XBOX_CONTIG_BASE | (put      & 0x0FFFFFFFu));
+                         } else if (last_put && put < last_put) {
+-                            if (put_hi > last_put)
+-                                nv2a_pb_scan_segment(
+-                                    XBOX_CONTIG_BASE | (last_put & 0x0FFFFFFFu),
+-                                    XBOX_CONTIG_BASE | (put_hi   & 0x0FFFFFFFu));
+-                            if (put > put_lo)
++                            /* scan_segment caps a segment at 4 MB */
++                            nv2a_pb_scan_segment(XBOX_CONTIG_BASE | (last_put & 0x0FFFFFFFu),
++                                                 XBOX_CONTIG_BASE | 0x03FFFFFCu);
++                            if (!nv2a_pb_scan_segment_jump(&head) || head > put) {
++                                static int warned;
++                                if (!warned++)
++                                    fprintf(stderr, "  [NV2A] ring wrap without a JUMP before PUT 0x%08X"
++                                                    " (tail from 0x%08X)\n", put, last_put);
++                                head = put_lo;
++                            }
++                            if (put > head)
+                                 nv2a_pb_scan_segment(
+-                                    XBOX_CONTIG_BASE | (put_lo & 0x0FFFFFFFu),
+-                                    XBOX_CONTIG_BASE | (put    & 0x0FFFFFFFu));
++                                    XBOX_CONTIG_BASE | (head & 0x0FFFFFFFu),
++                                    XBOX_CONTIG_BASE | (put  & 0x0FFFFFFFu));
+                         }
+                     }
+                     /* Periodic, because what the title submits at init is not
+@@ -1584,13 +1609,22 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
                       * when RECOMP_FB_DUMP writes a frame, and stepping a
                       * scripted pad through a menu needs a picture per
                       * press rather than one every ten seconds. */
@@ -2029,7 +2120,7 @@ index 0f1c02e..077d975 100644
                          last_report = now_ms;
                          nv2a_pb_scan_report();
                      }
-@@ -1645,10 +1663,27 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+@@ -1645,10 +1679,27 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
           * which silently breaks every timeout that polls it: Halo's DHCP setup
           * waits on a tick deadline that never arrives and spins forever bringing
           * up XNet. A live clock is also just the truth -- KeTickCount ticks on
@@ -2061,7 +2152,7 @@ index 0f1c02e..077d975 100644
  
          Sleep(0);  /* yield; the waiter is spinning on another core */
      }
-@@ -3570,6 +3605,8 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
+@@ -3570,6 +3621,8 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
              ? layout_map_view(g_contig_mapping, tiled_size,
                                (LPVOID)tiled_native)
              : NULL;
@@ -2070,7 +2161,7 @@ index 0f1c02e..077d975 100644
          if (g_tiled_view) {
              /* Prove the alias rather than assert it. Everything the title
               * renders goes through this window and is read back through the
-@@ -4300,6 +4337,10 @@ void xbox_ContiguousClaim(uint32_t va, uint32_t size)
+@@ -4300,6 +4353,10 @@ void xbox_ContiguousClaim(uint32_t va, uint32_t size)
  /* Release a block (RECOMP_HEAP_RECLAIM only). Returns 1 if va is in the
   * window, 0 if this arena never handed it out -- the caller decides whether
   * that is someone else's. */
@@ -2081,7 +2172,7 @@ index 0f1c02e..077d975 100644
  int xbox_ContiguousFree(uint32_t va)
  {
      static int warned;
-@@ -4333,9 +4374,23 @@ int xbox_ContiguousFree(uint32_t va)
+@@ -4333,9 +4390,23 @@ int xbox_ContiguousFree(uint32_t va)
      g_contig_frees++;
      contig_report("free", va, n);
      contig_unlock();
@@ -3429,10 +3520,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..a606532
+index 0000000..cde8573
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8106 @@
+@@ -0,0 +1,8105 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -3520,7 +3611,6 @@ index 0000000..a606532
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
-+#include <time.h>
 +
 +extern ptrdiff_t xbox_GetMemoryOffset(void);
 +
