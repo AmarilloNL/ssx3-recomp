@@ -13,7 +13,7 @@
 </div>
 
 > [!WARNING]
-> **Early version (v0.2.0).** The menus, movies and races run at an even 60 fps, but things are
+> **Early version (v0.2.1).** The menus, movies and races run at an even 60 fps, but things are
 > still being fixed. Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
