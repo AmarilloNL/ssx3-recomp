@@ -103,6 +103,9 @@ void SetOpen(bool open) {
     if (open == g_open) return;
     g_open = open;
     g_release_wait = !open;   // see PollChord
+    // ImGui sees events only while the menu is open: a key let go while it was
+    // closed would still be down to it.
+    if (open && g_ready) ImGui::GetIO().ClearInputKeys();
     // While the menu is open the game must not see the keys and pad that drive it.
     xbox_InputSetBlocked(open ? 1 : 0);
     xbox_InputKeysClear();
