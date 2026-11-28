@@ -292,3 +292,25 @@ void sub_00171410_enter(void)
     g_ssx3_movie_frames++;
     ssx3_movie_show(g_ecx);
 }
+
+/* The game's half-rate flag (sub_000A62F0 reads it; sub_000CC8F0 sets it each
+ * frame from the number of players and the area): on the console SSX 3 drops
+ * to 30 fps in split screen and a few heavy places (Metro City's tunnel).
+ * Its normal mode is 60, and a PC has the headroom, so the getter answers
+ * "not half rate" and the game stays in that mode. SSX3_FPS30=1 keeps the
+ * original drops. */
+void sub_000A62F0_enter(void)
+{
+    static int keep30 = -1, said;
+    volatile uint8_t *flag = (volatile uint8_t *)((uintptr_t)g_xbox_mem_offset + g_ecx + 0x38);
+    if (keep30 < 0) {
+        const char *e = getenv("SSX3_FPS30");
+        keep30 = e && *e == '1';
+    }
+    if (*flag && !said) {
+        said = 1;
+        fprintf(stderr, "[FPS] the game asked for its 30 fps mode (split screen or a heavy area)%s\n",
+                keep30 ? "" : "; kept at 60");
+    }
+    if (!keep30) *flag = 0;
+}
