@@ -1,0 +1,141 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "SSX 3",
+  "repo": "AmarilloNL/ssx3-recomp",
+  "min": "0.90.0-beta.51",
+  "game": {
+    "kind": "iso_or_folder",
+    "label": "Your copy of SSX 3 for the original Xbox, from your own disc (the Europe release, English, French, German and Spanish): its disc image (.iso), or the extracted disc's folder with default.xbe. Its files are copied into the game's folder when it is set up.",
+    "check": { "file": "default.xbe", "xdvdfs": "default.xbe" },
+    "dumps": [
+      { "name": "Europe (En,Fr,De,Es)", "size": 2286026752, "crc32": "7ca54a78" }
+    ]
+  },
+  "inputs": [],
+  "prepare": {
+    "program": ["ssx3-recomp.exe"],
+    "args": ["--prepare", "--game", "{game}"],
+    "label": "Recompiling SSX 3 for your PC from your disc (10 to 30 minutes the first time)",
+    "timeout": 7200,
+    "options": [
+      {
+        "id": "vs_build_tools",
+        "required": true,
+        "label": "Microsoft Visual Studio Build Tools",
+        "note": "Needed to build SSX 3 on your PC: installed or repaired if this PC doesn't have them working (Windows asks for permission).",
+        "os": ["windows"],
+        "args": ["--accept-vs-license"],
+        "license": { "name": "Microsoft Visual Studio license terms", "url": "https://visualstudio.microsoft.com/license-terms/" }
+      }
+    ],
+    "version": "0.1.0",
+    "done": ["{install}/source/dist/SSX3/ssx3.exe"]
+  },
+  "saves": [
+    "{install}/source/dist/SSX3/userdata/UDATA",
+    "{install}/source/dist/SSX3/ssx3.toml"
+  ],
+  "start": {
+    "program": ["source/dist/SSX3/ssx3.exe", "ssx3-recomp.exe"]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "toml",
+      "file": [{ "path": "{install}/source/dist/SSX3/ssx3.toml" }]
+    }
+  ],
+  "folders": {
+    "data": [{ "path": "{install}/source/dist/SSX3/userdata" }],
+    "game": [{ "path": "{install}/source/dist/SSX3" }]
+  },
+  "exit_codes": {
+    "10": "SSX 3 didn't find your copy of the game. Pick it again on the game's page.",
+    "11": "This copy of SSX 3 isn't one the port supports yet (it needs SSX 3 (Europe) for the original Xbox), or it is incomplete.",
+    "12": "Your copy of SSX 3 couldn't be read. Check it is a complete original Xbox disc image and set it up again.",
+    "30": "A build tool couldn't be installed. Windows may have asked for permission: allow it, or install the tool yourself, then set SSX 3 up again.",
+    "31": "The Visual Studio C++ build tools are incomplete. Open the Visual Studio Installer, choose Modify, and tick the MSVC C++ build tools and a Windows SDK.",
+    "32": "Python couldn't be installed. Install Python 3 from python.org, then set SSX 3 up again.",
+    "40": "A download failed. Check this PC is online and set SSX 3 up again.",
+    "50": "The build failed. The full log is build-ssx3.log in the game's source folder."
+  },
+  "groups": [{ "id": "Advanced", "advanced": true }],
+  "settings": [
+    {
+      "id": "display_mode", "label": "Window", "group": "Display",
+      "help": "Borderless fills the screen without changing its mode. F1 in the game changes it too.",
+      "choices": [
+        { "label": "Windowed", "set": { "display_mode": "0" } },
+        { "label": "Borderless fullscreen", "set": { "display_mode": "1" } },
+        { "label": "Fullscreen", "set": { "display_mode": "2" } }
+      ],
+      "defaults": { "display_mode": "0" }
+    },
+    {
+      "id": "widescreen", "label": "Aspect ratio", "group": "Display",
+      "help": "16:9 draws the slopes wide, as on a widescreen TV (the menus are stretched). Movies stay 4:3.",
+      "choices": [
+        { "label": "4:3 (original)", "set": { "widescreen": "0" } },
+        { "label": "16:9 widescreen", "set": { "widescreen": "1" } }
+      ],
+      "defaults": { "widescreen": "0" }
+    },
+    {
+      "id": "vsync", "label": "VSync", "group": "Display",
+      "help": "No tearing on screens without G-Sync or FreeSync.",
+      "choices": [
+        { "label": "Off", "set": { "vsync": "0" } },
+        { "label": "On", "set": { "vsync": "1" } }
+      ],
+      "defaults": { "vsync": "1" }
+    },
+    {
+      "id": "fps", "label": "Show FPS", "group": "Display",
+      "help": "The frame rate in the top-left corner.",
+      "choices": [
+        { "label": "Off", "set": { "fps_counter": "0" } },
+        { "label": "On", "set": { "fps_counter": "1" } }
+      ],
+      "defaults": { "fps_counter": "0" }
+    },
+    {
+      "id": "resolution", "label": "Render resolution", "group": "Graphics",
+      "help": "How many pixels the game is drawn with: higher is sharper, but heavier on the graphics card.",
+      "choices": [
+        { "label": "1x (640 x 480, original)", "set": { "render_scale": "1" } },
+        { "label": "2x (1280 x 960, recommended)", "set": { "render_scale": "2" } },
+        { "label": "3x (1920 x 1440)", "set": { "render_scale": "3" } },
+        { "label": "4x (2560 x 1920)", "set": { "render_scale": "4" } }
+      ],
+      "defaults": { "render_scale": "2" }
+    },
+    {
+      "id": "aa", "label": "Anti-aliasing", "group": "Graphics",
+      "help": "Smooths jagged edges.",
+      "choices": [
+        { "label": "Off", "set": { "antialiasing": "0" } },
+        { "label": "FXAA", "set": { "antialiasing": "1" } },
+        { "label": "SMAA (recommended)", "set": { "antialiasing": "2" } },
+        { "label": "MSAA 2x", "set": { "antialiasing": "3" } },
+        { "label": "MSAA 4x", "set": { "antialiasing": "4" } }
+      ],
+      "defaults": { "antialiasing": "2" }
+    },
+    {
+      "id": "filtering", "label": "Texture filtering", "group": "Graphics",
+      "help": "Sharper snow and tracks at steep angles. Costs next to nothing.",
+      "choices": [
+        { "label": "Off", "set": { "anisotropy": "1" } },
+        { "label": "4x", "set": { "anisotropy": "4" } },
+        { "label": "16x (recommended)", "set": { "anisotropy": "16" } }
+      ],
+      "defaults": { "anisotropy": "16" }
+    },
+    {
+      "id": "volume", "label": "Volume", "group": "Audio",
+      "slider": { "key": "volume", "min": 0, "max": 100, "step": 5, "format": "%d" },
+      "defaults": { "volume": "100" }
+    }
+  ]
+}
