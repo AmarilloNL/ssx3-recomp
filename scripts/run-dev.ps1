@@ -13,6 +13,8 @@ $vars = [ordered]@{
     RECOMP_AC97_READY     = '1'
     RECOMP_USB            = '1'
     RECOMP_AUDIO_VOLUME   = '0'      # test runs are muted
+    # Test saves and disk images stay out of the player's Documents\ssx3.
+    SSX3_USER_DIR         = (Join-Path $PSScriptRoot '..\build\test-userdata')
 }
 foreach ($kv in $Env) { $k, $v = $kv -split '=', 2; $vars[$k] = $v }
 foreach ($k in $vars.Keys) { Set-Item "env:$k" $vars[$k] }

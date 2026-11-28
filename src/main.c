@@ -32,6 +32,7 @@
 
 #include <windows.h>
 #include <dbghelp.h>
+#include <shlobj.h>   /* SHGetFolderPathW: Documents for the saves */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -576,6 +577,19 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 
+    /* Run from the exe's own folder, whatever started it (a shortcut, a
+     * launcher): the game data (game\) and the shader caches are found and
+     * kept there. */
+    {
+        wchar_t dir[MAX_PATH];
+        DWORD n = GetModuleFileNameW(NULL, dir, MAX_PATH);
+        wchar_t *slash = n && n < MAX_PATH ? wcsrchr(dir, L'\\') : NULL;
+        if (slash) {
+            *slash = 0;
+            SetCurrentDirectoryW(dir);
+        }
+    }
+
     /* What SSX 3 needs to run, on unless the environment says otherwise.
      * RECOMP_GUEST_LOCK: one guest thread at a time, as on the console's
      * single CPU -- the movie streamer and its decoder share a chunk ring
@@ -654,8 +668,26 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
     /* Step 4: Set game directory for file I/O path translation */
     {
+        /* Saves in Documents\ssx3 (as SSX 2012's are in Documents\ssx), not
+         * the toolkit's shared %LOCALAPPDATA%\xboxrecomp. SSX3_USER_DIR moves
+         * the whole folder (test runs); RECOMP_SAVE_DIR just the saves. */
         extern void xbox_path_init(const char *game_dir, const char *save_dir);
-        xbox_path_init(YOUR_GAME_DIR, NULL);
+        wchar_t dir[MAX_PATH];
+        char save[MAX_PATH * 3];
+        const char *save_dir = NULL;
+        const char *user = getenv("SSX3_USER_DIR");
+        int have = 0;
+        if (user && *user)
+            have = MultiByteToWideChar(CP_UTF8, 0, user, -1, dir, MAX_PATH) > 0;
+        else
+            have = SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PERSONAL, NULL, 0, dir)) &&
+                   wcscat_s(dir, MAX_PATH, L"\\ssx3") == 0;
+        if (have) {
+            CreateDirectoryW(dir, NULL);
+            if (WideCharToMultiByte(CP_UTF8, 0, dir, -1, save, (int)sizeof save, NULL, NULL) > 0)
+                save_dir = save;
+        }
+        xbox_path_init(YOUR_GAME_DIR, save_dir);
     }
 
     /* Step 5: Initialize kernel bridge (thunk table in Xbox memory) */
