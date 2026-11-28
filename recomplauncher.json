@@ -136,6 +136,15 @@
       "id": "volume", "label": "Volume", "group": "Audio",
       "slider": { "key": "volume", "min": 0, "max": 100, "step": 5, "format": "%d" },
       "defaults": { "volume": "100" }
+    },
+    {
+      "id": "vibration", "label": "Vibration", "group": "Controls",
+      "help": "The controller rumbles when the game asks for it.",
+      "choices": [
+        { "label": "Off", "set": { "vibration": "0" } },
+        { "label": "On", "set": { "vibration": "1" } }
+      ],
+      "defaults": { "vibration": "1" }
     }
   ]
 }

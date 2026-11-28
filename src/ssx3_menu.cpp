@@ -261,6 +261,16 @@ void DrawAudioTab() {
 }
 
 void DrawControlsTab() {
+    Ssx3Settings &s = g_ssx3_settings;
+    if (BeginRows("##controls")) {
+        Row("Vibration", "The controller rumbles when the game asks for it.");
+        bool on = s.vibration != 0;
+        if (ImGui::Checkbox("##vibration", &on)) {
+            s.vibration = on ? 1 : 0;
+            Changed();
+        }
+        ImGui::EndTable();
+    }
     ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
     ImGui::TextWrapped("Controllers work as they are. Back + Start (or F1) opens this menu.");
     ImGui::PopStyleColor();

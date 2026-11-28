@@ -9,6 +9,8 @@
 #include "nv2a_vk.h"
 #include "apu_xaudio2.h"
 
+void xbox_InputSetRumble(int on);   /* toolkit usb/ohci.c */
+
 Ssx3Settings g_ssx3_settings;
 
 static const struct {
@@ -23,6 +25,7 @@ static const struct {
     { "vsync",        &g_ssx3_settings.vsync,        0, 1 },
     { "widescreen",   &g_ssx3_settings.widescreen,   0, 1 },
     { "volume",       &g_ssx3_settings.volume,       0, 100 },
+    { "vibration",    &g_ssx3_settings.vibration,    0, 1 },
     { "window_x",     &g_ssx3_settings.win_x,        -100000, 100000 },
     { "window_y",     &g_ssx3_settings.win_y,        -100000, 100000 },
     { "window_w",     &g_ssx3_settings.win_w,        0, 100000 },
@@ -61,6 +64,7 @@ void ssx3_settings_load(void)
     g_ssx3_settings.fps_counter = NV2A_VK_HUD_OFF;
     g_ssx3_settings.vsync = 1;
     g_ssx3_settings.volume = 100;
+    g_ssx3_settings.vibration = 1;
 
     ini_path(path, MAX_PATH);
     if (_wfopen_s(&f, path, L"r") || !f)
@@ -115,6 +119,7 @@ void ssx3_settings_apply(int at_startup)
     nv2a_vk_aniso = s->anisotropy;
     nv2a_vk_set_fps_hud(s->fps_counter);
     xa2_set_volume((float)s->volume / 100.0f);
+    xbox_InputSetRumble(s->vibration);
     if (at_startup) {
         if (!getenv("RECOMP_VSYNC") && !s->vsync)
             _putenv_s("RECOMP_VSYNC", "0");
