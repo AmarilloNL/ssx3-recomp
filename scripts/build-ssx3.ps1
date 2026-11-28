@@ -356,6 +356,12 @@ if ($LASTEXITCODE -ne 0) { Fail "Configuring the build failed. The details are i
 cmake --build $build
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$build\ssx3.exe")) { Fail "The build failed. The details are in build-ssx3.log." 50 }
 foreach ($f in "$build\ssx3.exe", "$build\SDL3.dll", "$root\LICENSE", "$root\NOTICE") { Copy-Item -LiteralPath $f $Dist -Force }
+# The Visual C++ runtime ssx3.exe links (msvcp140, vcruntime140): its redistributable DLLs from
+# that Visual Studio, next to the game, so it starts on a PC without the runtime installed.
+$crt = Get-ChildItem "$vsPath\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directory -ErrorAction SilentlyContinue |
+       Sort-Object FullName | Select-Object -Last 1
+if ($crt) { Copy-Item "$($crt.FullName)\*.dll" $Dist -Force; Write-Host "  Visual C++ runtime: $($crt.FullName)" }
+else { Write-Host "  The Visual C++ runtime's DLLs weren't found in $vsPath; the game needs it installed." -ForegroundColor Yellow }
 if (Test-Path "$deps\licenses") { Copy-Item "$deps\licenses" "$Dist\licenses" -Recurse -Force }
 
 Write-Host ""
