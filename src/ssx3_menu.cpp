@@ -18,6 +18,7 @@
 #include <vulkan/vulkan.h>
 
 #include "imgui.h"
+#include "imgui_internal.h"   // ShadeVertsLinearColorGradientKeepAlpha: the rounded panel's gradient
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_vulkan.h"
 
@@ -75,9 +76,8 @@ const char *const kTabs[] = {"Display", "Graphics", "Audio", "Controls"};
 // line running off to the right, dashed steel dividers, dark ink text, the
 // chosen item on a burnt-orange bar in white, and a slate strip at the foot
 // with the controller's coloured button hints. Shapes and colours only.
-// The panel's corners: deeper sky top left, snow glow bottom right.
-const ImVec4 kSkyTL(0.42f, 0.65f, 0.83f, 1.0f), kSkyTR(0.60f, 0.79f, 0.92f, 1.0f);
-const ImVec4 kSkyBL(0.70f, 0.84f, 0.93f, 1.0f), kSkyBR(0.91f, 0.96f, 0.99f, 1.0f);
+// The panel: deeper sky top left to snow glow bottom right.
+const ImVec4 kSkyTL(0.42f, 0.65f, 0.83f, 1.0f), kSkyBR(0.90f, 0.95f, 0.99f, 1.0f);
 const ImVec4 kBand(0.93f, 0.43f, 0.08f, 1.0f);       // the orange frame
 const ImVec4 kBar(0.72f, 0.28f, 0.04f, 1.0f);        // the selection bar
 const ImVec4 kBarHot(0.82f, 0.35f, 0.07f, 1.0f);
@@ -114,6 +114,10 @@ uint64_t g_rect_due;
 // The row under the pointer or the controller, last frame and this one: its
 // text goes white on the orange bar, which has to be known before it is drawn.
 int g_row, g_hot_row, g_hot_next;
+// Each row's top (and the table's bottom) as last drawn: the orange bar is a
+// rounded shape drawn behind the table, where the table's own row colour
+// could only be a square.
+float g_row_top[16];
 
 float UiScale() {
     return std::clamp(ImGui::GetIO().DisplaySize.y / kDesignHeight, 0.5f, 2.0f);
@@ -173,9 +177,9 @@ void PushStyle(float s) {
     ImGui::PushStyleColor(ImGuiCol_NavCursor, kBar);
     ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0.02f, 0.06f, 0.12f, 0.45f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 2.0f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 2.0f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 2.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 14.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 16.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 14.0f * s);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(64.0f * s, 30.0f * s));
@@ -242,8 +246,8 @@ void RowFocus() {
 void Row(const char *label, const char *help) {
     ImGui::TableNextRow();
     const bool hot = ++g_row == g_hot_row;
-    if (hot) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, Col(kBar));
     ImGui::TableNextColumn();
+    if (g_row < 15) g_row_top[g_row] = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().CellPadding.y;
     ImGui::AlignTextToFramePadding();
     ImGui::PushStyleColor(ImGuiCol_Text, hot ? kWhite : kInk);
     ImGui::TextUnformatted(label);
@@ -262,10 +266,21 @@ void Row(const char *label, const char *help) {
 }
 
 bool BeginRows(const char *id) {
+    if (g_hot_row > 0 && g_hot_row < 15) {
+        const float s = UiScale(), x0 = ImGui::GetWindowPos().x, x1 = x0 + ImGui::GetWindowWidth();
+        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(x0, g_row_top[g_hot_row] + 1.0f * s),
+                                                  ImVec2(x1, g_row_top[g_hot_row + 1] - 1.0f * s), Col(kBar),
+                                                  20.0f * s);
+    }
     if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp)) return false;
     ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.54f);
     ImGui::TableSetupColumn("control", ImGuiTableColumnFlags_WidthStretch, 0.46f);
     return true;
+}
+
+void EndRows() {
+    ImGui::EndTable();
+    if (g_row < 15) g_row_top[g_row + 1] = ImGui::GetItemRectMax().y;
 }
 
 // A drop-down over choices; fits(value) = false greys a choice out.
@@ -324,7 +339,7 @@ void DrawDisplayTab() {
     }
     Row("FPS counter", "Shown in the top-left corner.");
     if (Combo("##fps", &s.fps_counter, kFpsCounter)) Changed();
-    ImGui::EndTable();
+    EndRows();
 }
 
 void DrawGraphicsTab() {
@@ -336,7 +351,7 @@ void DrawGraphicsTab() {
     if (Combo("##aa", &s.antialiasing, kAntiAliasing, AaFits)) Changed();
     Row("Texture filtering", "Anisotropic filtering: sharper snow and tracks at an angle.");
     if (Combo("##aniso", &s.anisotropy, kAniso)) Changed();
-    ImGui::EndTable();
+    EndRows();
 }
 
 void DrawAudioTab() {
@@ -350,7 +365,7 @@ void DrawAudioTab() {
         s.volume = v;
         Changed();
     }
-    ImGui::EndTable();
+    EndRows();
 }
 
 void DrawControlsTab() {
@@ -364,7 +379,7 @@ void DrawControlsTab() {
             s.vibration = on ? 1 : 0;
             Changed();
         }
-        ImGui::EndTable();
+        EndRows();
     }
     ImGui::PushFont(g_help, kHelpSize);
     ImGui::TextDisabled("Controllers work as they are. Back + Start (or F1) opens this menu.");
@@ -420,9 +435,11 @@ void DrawMenu() {
     const float s = UiScale();
     ImGui::GetStyle().FontScaleMain = s;
     PushStyle(s);
+    static int tab_before = -1;
     g_row = 0;
-    g_hot_row = g_hot_next;
+    g_hot_row = g_tab == tab_before ? g_hot_next : 0;
     g_hot_next = 0;
+    tab_before = g_tab;
 
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
                             ImVec2(0.5f, 0.5f));
@@ -438,7 +455,11 @@ void DrawMenu() {
     const float left = wp.x + style.WindowPadding.x, right = we.x - style.WindowPadding.x;
 
     // The panel: sky gradient, then the orange band.
-    dl->AddRectFilledMultiColor(wp, we, Col(kSkyTL), Col(kSkyTR), Col(kSkyBR), Col(kSkyBL));
+    {
+        const int v0 = dl->VtxBuffer.Size;
+        dl->AddRectFilled(wp, we, Col(kWhite), 22.0f * s);
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, wp, we, Col(kSkyTL), Col(kSkyBR));
+    }
     Band(dl, wp, we, s);
 
     // Title: "• Settings" in white, a thin white line from it to the edge,
@@ -471,9 +492,9 @@ void DrawMenu() {
         if (ImGui::InvisibleButton(id, size)) g_tab = i;
         const bool on = g_tab == i, hot = ImGui::IsItemHovered() || ImGui::IsItemFocused();
         if (on)
-            dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), Col(kBar));
+            dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), Col(kBar), size.y * 0.5f);
         else if (hot)
-            dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), Col(kWhite, 0.45f));
+            dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), Col(kWhite, 0.45f), size.y * 0.5f);
         dl->AddText(ImVec2(at.x + 18.0f * s, at.y + 5.0f * s), on ? Col(kWhite) : Col(kInk), kTabs[i]);
     }
     ImGui::PopFont();
@@ -497,7 +518,7 @@ void DrawMenu() {
     // Foot: a slate strip to the right edge -- the note, the button hints, Quit game.
     ImGui::Dummy(ImVec2(0.0f, 6.0f * s));
     const float sy = ImGui::GetCursorScreenPos().y, sh = ImGui::GetFrameHeight() + 20.0f * s;
-    dl->AddRectFilled(ImVec2(left - 18.0f * s, sy), ImVec2(we.x, sy + sh), Col(kSlate), 14.0f * s,
+    dl->AddRectFilled(ImVec2(left - 18.0f * s, sy), ImVec2(we.x, sy + sh), Col(kSlate), 24.0f * s,
                       ImDrawFlags_RoundCornersLeft);
     ImGui::SetCursorScreenPos(ImVec2(left, sy + 10.0f * s));
     ImGui::AlignTextToFramePadding();
