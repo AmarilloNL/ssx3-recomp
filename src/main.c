@@ -608,7 +608,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
                 _putenv_s(defaults[i][0], defaults[i][1]);
     }
 
-    /* The F1 menu's settings (ssx3.ini next to the exe), before anything
+    /* The F1 menu's settings (ssx3.toml next to the exe), before anything
      * reads them: the widescreen switches, VSync and the window's place. */
     ssx3_settings_load();
     ssx3_settings_apply(1);

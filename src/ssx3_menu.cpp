@@ -1,7 +1,7 @@
 // ssx3_menu.cpp - in-game settings menu (F1 / Back + Start), drawn with Dear ImGui
 // over the renderer's picture through its overlay hook (nv2a_vk_set_overlay).
 //
-// Every control changes a setting in ssx3_settings and saves ssx3.ini at once, so
+// Every control changes a setting in ssx3_settings and saves ssx3.toml at once, so
 // the next launch starts the same way. Most apply at the next frame; the ones the
 // renderer reads when its window opens say so in the footer.
 
@@ -459,6 +459,12 @@ int OverlayEvent(const void *ev) {
     if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F1) {
         if (!e->key.repeat) SetOpen(!g_open);
         return 1;
+    }
+    // Controllers plugged in or out while the menu is closed: ImGui still
+    // needs to know, for its controller navigation.
+    if (e->type == SDL_EVENT_GAMEPAD_ADDED || e->type == SDL_EVENT_GAMEPAD_REMOVED) {
+        ImGui_ImplSDL3_ProcessEvent(e);
+        return 0;
     }
     if (!g_open) return 0;
     ImGui_ImplSDL3_ProcessEvent(e);

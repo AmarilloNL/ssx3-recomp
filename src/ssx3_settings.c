@@ -29,13 +29,14 @@ static const struct {
     { "window_h",     &g_ssx3_settings.win_h,        0, 100000 },
 };
 
-/* ssx3.ini next to ssx3.exe. */
+/* ssx3.toml next to ssx3.exe: TOML (one "key = value" a line), as SSX 2012's
+ * ssx.toml, so a launcher can edit it too. */
 static void ini_path(wchar_t *out, DWORD n)
 {
     DWORD len = GetModuleFileNameW(NULL, out, n);
     wchar_t *slash;
     if (!len || len >= n) {
-        wcscpy_s(out, n, L"ssx3.ini");
+        wcscpy_s(out, n, L"ssx3.toml");
         return;
     }
     slash = wcsrchr(out, L'\\');
@@ -43,7 +44,7 @@ static void ini_path(wchar_t *out, DWORD n)
         slash[1] = 0;
     else
         out[0] = 0;
-    wcscat_s(out, n, L"ssx3.ini");
+    wcscat_s(out, n, L"ssx3.toml");
 }
 
 void ssx3_settings_load(void)
@@ -65,10 +66,12 @@ void ssx3_settings_load(void)
     if (_wfopen_s(&f, path, L"r") || !f)
         return;
     while (fgets(line, sizeof line, f)) {
-        char *eq = strchr(line, '=');
-        if (!eq || line[0] == '#' || line[0] == ';')
+        char *eq = strchr(line, '='), *end;
+        if (!eq || line[0] == '#' || line[0] == '[')
             continue;
-        *eq = 0;
+        for (end = eq; end > line && (end[-1] == ' ' || end[-1] == '\t'); end--)
+            ;
+        *end = 0;                                   /* the key, without the spaces before "=" */
         for (i = 0; i < sizeof kKeys / sizeof kKeys[0]; i++) {
             if (!strcmp(line, kKeys[i].key)) {
                 long v = strtol(eq + 1, NULL, 10);
@@ -95,7 +98,7 @@ void ssx3_settings_save(void)
         return;
     fprintf(f, "# SSX 3 settings (F1 in the game). Changes there are saved here.\n");
     for (i = 0; i < sizeof kKeys / sizeof kKeys[0]; i++)
-        fprintf(f, "%s=%d\n", kKeys[i].key, *kKeys[i].value);
+        fprintf(f, "%s = %d\n", kKeys[i].key, *kKeys[i].value);
     if (fclose(f) == 0)
         MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING);   /* never a half-written file */
 }

@@ -1,4 +1,4 @@
-/* ssx3_settings.h -- the port's settings (F1 menu), kept in ssx3.ini next to
+/* ssx3_settings.h -- the port's settings (F1 menu), kept in ssx3.toml next to
  * the exe. Loaded before the renderer starts; every change is saved at once. */
 #ifndef SSX3_SETTINGS_H
 #define SSX3_SETTINGS_H
@@ -21,7 +21,7 @@ typedef struct {
 
 extern Ssx3Settings g_ssx3_settings;
 
-void ssx3_settings_load(void);   /* defaults, then ssx3.ini if there */
+void ssx3_settings_load(void);   /* defaults, then ssx3.toml if there */
 void ssx3_settings_save(void);
 /* Hand the settings to the renderer and audio (any thread; they apply at the
  * next frame). Startup-only ones (VSync) go to the environment before the
