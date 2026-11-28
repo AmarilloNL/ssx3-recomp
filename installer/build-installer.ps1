@@ -21,7 +21,12 @@ Set-Content $id $sha -Encoding ascii -NoNewline
 $icon = if (Test-Path "$here\ssx3.ico") { "/win32icon:$here\ssx3.ico" } else { $null }
 $cscArgs = @('/nologo', '/target:winexe', '/optimize+', "/out:$here\ssx3-recomp.exe",
              '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.IO.Compression.dll',
-             '/r:System.IO.Compression.FileSystem.dll', "/resource:$zip,source.zip", "/resource:$id,source-id.txt")
+             '/r:System.IO.Compression.FileSystem.dll', "/resource:$zip,source.zip", "/resource:$id,source-id.txt",
+             # The settings menu's font, hinted for sharp small text (third_party\fonts\README.md;
+             # SIL OFL 1.1: third_party\fonts\OFL.txt, also in the source it carries)
+             "/resource:$root\third_party\fonts\setup\Nunito-SemiBold.ttf,Nunito-SemiBold.ttf",
+             "/resource:$root\third_party\fonts\setup\Nunito-ExtraBold.ttf,Nunito-ExtraBold.ttf",
+             "/resource:$root\third_party\fonts\OFL.txt,Nunito-OFL.txt")
 if ($icon) { $cscArgs += $icon }
 & $csc @cscArgs "$here\SSX3Installer.cs"
 $failed = $LASTEXITCODE

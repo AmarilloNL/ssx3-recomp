@@ -455,30 +455,73 @@ static class Install {
   }
 }
 
-// Theme: colours, DPI scaling and shape helpers shared by the custom controls.
+// Theme: the look of the game's F1 settings menu (src/ssx3_menu.cpp), which follows the game's own
+// menus: a sky panel under a deeper sky header with a white "• Title", a hollow orange band down the
+// left and along the bottom, the chosen item on an orange bar, a slate strip at the foot, and the
+// Nunito font. Shapes, colours and the font only; nothing of the game's own art.
 static class Th {
-  public static readonly Color Bg = Color.FromArgb(11, 18, 27);
-  public static readonly Color Rail = Color.FromArgb(14, 23, 34);
-  public static readonly Color Surface = Color.FromArgb(19, 30, 43);
-  public static readonly Color Surface2 = Color.FromArgb(27, 41, 57);
-  public static readonly Color Surface3 = Color.FromArgb(35, 52, 71);
-  public static readonly Color Border = Color.FromArgb(40, 58, 78);
-  public static readonly Color Accent = Color.FromArgb(92, 209, 245);
-  public static readonly Color AccentHover = Color.FromArgb(132, 224, 250);
-  public static readonly Color AccentDown = Color.FromArgb(62, 178, 222);
-  public static readonly Color Ink = Color.FromArgb(6, 20, 30);
-  public static readonly Color Text = Color.FromArgb(232, 242, 250);
-  public static readonly Color Dim = Color.FromArgb(150, 172, 190);
-  public static readonly Color Faint = Color.FromArgb(96, 118, 138);
-  public static readonly Color Warn = Color.FromArgb(255, 196, 77);
-  public static readonly Color Good = Color.FromArgb(110, 231, 168);
-  public static readonly Color Bad = Color.FromArgb(255, 112, 112);
-  public static readonly Color Caption = Color.FromArgb(14, 36, 52);
+  public static readonly Color SkyTL = Color.FromArgb(161, 204, 235), SkyBR = Color.FromArgb(230, 242, 252);
+  public static readonly Color HeadL = Color.FromArgb(43, 92, 143), HeadR = Color.FromArgb(84, 143, 194);
+  public static readonly Color Band = Color.FromArgb(237, 110, 20);     // the orange frame
+  public static readonly Color Slate = Color.FromArgb(56, 97, 138);     // the foot strip
+  public static readonly Color DashC = Color.FromArgb(217, 77, 94, 115);
+  public static readonly Color White = Color.White;
+
+  // Solid stand-in for the sky where a colour must be opaque (the form's own BackColor).
+  public static readonly Color Bg = Color.FromArgb(196, 223, 244);
+  public static readonly Color Surface = Color.White;                         // text fields, the log
+  public static readonly Color Border = Color.FromArgb(120, 150, 180);
+  public static readonly Color Accent = Color.FromArgb(184, 71, 10);          // the selection bar
+  public static readonly Color AccentHover = Band;
+  public static readonly Color AccentDown = Color.FromArgb(150, 56, 6);
+  public static readonly Color Link = Color.FromArgb(138, 58, 0);             // orange text on the sky
+  public static readonly Color Ink = White;                                   // text on the orange bar
+  // Text on the sky: 4.5:1 or better on its darkest corner.
+  public static readonly Color Text = Color.FromArgb(18, 36, 61);
+  public static readonly Color Dim = Color.FromArgb(33, 56, 82);
+  public static readonly Color Faint = Color.FromArgb(58, 76, 96);
+  public static readonly Color Warn = Color.FromArgb(138, 58, 0);
+  public static readonly Color Good = Color.FromArgb(15, 95, 40);
+  public static readonly Color Bad = Color.FromArgb(155, 25, 20);
+  public static readonly Color Caption = HeadL;
+
+  // The window's layout, for the backdrop (set by InstallerForm before its controls are made).
+  public static Size Client;
+  public static int HeroH, RailW, FootY, FootH;
 
   public static readonly float Scale;
+  static readonly FontFamily semiFamily, boldFamily;
+  static readonly PrivateFontCollection fonts = new PrivateFontCollection();
+
+  [DllImport("gdi32.dll")]
+  static extern IntPtr AddFontMemResourceEx(IntPtr data, uint size, IntPtr reserved, ref uint count);
+
   static Th() {
     using (var g = Graphics.FromHwnd(IntPtr.Zero)) Scale = g.DpiX / 96f;
+    semiFamily = LoadFont("Nunito-SemiBold.ttf", "Nunito SemiBold");
+    boldFamily = LoadFont("Nunito-ExtraBold.ttf", "Nunito ExtraBold");
   }
+
+  // A font carried in this exe (build-installer.ps1 embeds them), for GDI+ and for GDI (the labels
+  // and TextRenderer). Segoe UI if it isn't there.
+  static FontFamily LoadFont(string resource, string family) {
+    try {
+      using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource)) {
+        if (s != null) {
+          var bytes = new byte[s.Length];
+          s.Read(bytes, 0, bytes.Length);
+          IntPtr mem = Marshal.AllocCoTaskMem(bytes.Length);  // kept for the program's life
+          Marshal.Copy(bytes, 0, mem, bytes.Length);
+          uint count = 0;
+          AddFontMemResourceEx(mem, (uint)bytes.Length, IntPtr.Zero, ref count);
+          fonts.AddMemoryFont(mem, bytes.Length);
+          foreach (FontFamily f in fonts.Families) if (f.Name == family) return f;
+        }
+      }
+    } catch (Exception) { }
+    return new FontFamily("Segoe UI");
+  }
+
   public static int D(float v) { return (int)Math.Round(v * Scale); }
 
   public static GraphicsPath Round(RectangleF r, float radius) {
@@ -493,6 +536,8 @@ static class Th {
     return p;
   }
 
+  public static GraphicsPath Pill(RectangleF r) { return Round(r, r.Height / 2); }
+
   public static void Tick(Graphics g, Color c, float cx, float cy, float size, float width) {
     using (var pen = new Pen(c, width) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
       g.DrawLines(pen, new[] { new PointF(cx - size * 0.45f, cy + size * 0.02f),
@@ -500,12 +545,66 @@ static class Th {
                                new PointF(cx + size * 0.48f, cy - size * 0.32f) });
   }
 
-  public static Font F(float pt, FontStyle style) { return new Font("Segoe UI", pt, style); }
-  public static Font Semi(float pt) { return new Font("Segoe UI Semibold", pt); }
+  // Body text: Nunito SemiBold. Titles, buttons and captions: Nunito ExtraBold.
+  public static Font F(float pt, FontStyle style) { return new Font(semiFamily, pt, style & FontStyle.Italic); }
+  public static Font Semi(float pt) { return new Font(boldFamily, pt, FontStyle.Regular); }
 
   public static Label Label(string text, Font font, Color color, int x, int y, int w, int h) {
-    return new Label { Text = text, Font = font, ForeColor = color, BackColor = Bg,
+    return new Label { Text = text, Font = font, ForeColor = color, BackColor = Color.Transparent,
                        Location = new Point(x, y), Size = new Size(w, h), UseMnemonic = false };
+  }
+
+  // Paints what lies behind control c, in the window's coordinates: the sky, the dashed rules, the
+  // orange band and the slate foot strip. Every control paints this first, so the window reads as
+  // one panel and the labels on it can be transparent.
+  public static void Backdrop(Graphics g, Control c) {
+    Form form = c.FindForm();
+    Point o = form == null || form == c ? Point.Empty : form.PointToClient(c.PointToScreen(Point.Empty));
+    GraphicsState state = g.Save();
+    g.TranslateTransform(-o.X, -o.Y);
+    var area = new Rectangle(o, c.Size);
+    g.SmoothingMode = SmoothingMode.None;  // smoothed, the fill's edges would show as lines
+    using (var sky = new LinearGradientBrush(new Rectangle(Point.Empty, Client), SkyTL, SkyBR,
+                                             LinearGradientMode.ForwardDiagonal))
+      g.FillRectangle(sky, area);
+    g.SmoothingMode = SmoothingMode.AntiAlias;
+    if (area.IntersectsWith(new Rectangle(0, HeroH, Client.Width, D(4))))
+      Dashed(g, new PointF(D(40), HeroH), new PointF(Client.Width - D(24), HeroH));
+    if (RailW > 0) Dashed(g, new PointF(RailW, HeroH + D(26)), new PointF(RailW, FootY - D(18)));
+    DrawBand(g);
+    var strip = new RectangleF(D(34), FootY, Client.Width - D(34) + D(30), FootH);
+    using (var path = Round(strip, D(22)))
+    using (var b = new SolidBrush(Slate)) g.FillPath(b, path);
+    g.Restore(state);
+  }
+
+  static void Dashed(Graphics g, PointF a, PointF b) {
+    float dash = D(7), gap = D(5), th = Math.Max(1, D(1.5f));
+    bool horiz = b.X - a.X > b.Y - a.Y;
+    float len = horiz ? b.X - a.X : b.Y - a.Y;
+    using (var brush = new SolidBrush(DashC)) {
+      for (float t = 0; t < len; t += dash + gap) {
+        float e = Math.Min(t + dash, len);
+        if (horiz) g.FillRectangle(brush, a.X + t, a.Y, e - t, th);
+        else g.FillRectangle(brush, a.X, a.Y + t, th, e - t);
+      }
+    }
+  }
+
+  // Two parallel orange strokes down the left side, round the bottom-left corner and along the bottom.
+  static void DrawBand(Graphics g) {
+    float th = D(4), r = D(34), gap = D(10), inset = D(8);
+    using (var pen = new Pen(Band, th)) {
+      for (int k = 0; k < 2; k++) {
+        float x = inset + k * gap, y = Client.Height - inset - k * gap, rr = r - k * gap;
+        using (var path = new GraphicsPath()) {
+          path.AddLine(x, HeroH + D(30) + k * gap, x, y - rr);
+          path.AddArc(x, y - 2 * rr, 2 * rr, 2 * rr, 180, -90);
+          path.AddLine(x + rr, y, Client.Width - D(90) - k * gap, y);
+          g.DrawPath(pen, path);
+        }
+      }
+    }
   }
 }
 
@@ -514,82 +613,143 @@ class Painted : Control {
     SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
              ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
   }
+  protected override void OnPaintBackground(PaintEventArgs e) { Th.Backdrop(e.Graphics, this); }
 }
 
-// Header artwork: night gradient, peaks with snow caps and a board trail (original art).
+// Text with a link in it (all of it, or LinkArea), drawn on the backdrop with TextRenderer like the
+// other controls. A LinkLabel would do, but it draws its text without ClearType here (blurry).
+class Link : Painted {
+  public Color LinkColor = Th.Link, ActiveLinkColor = Th.Accent;
+  public LinkBehavior LinkBehavior = LinkBehavior.AlwaysUnderline;
+  public ContentAlignment TextAlign = ContentAlignment.TopLeft;
+  public LinkArea LinkArea = new LinkArea(0, -1);  // length -1: the whole text
+  public event EventHandler LinkClicked;
+  bool hover;
+  readonly List<Rectangle> hits = new List<Rectangle>();
+  const TextFormatFlags Flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+
+  public Link() { ForeColor = Th.Faint; }
+
+  public override bool AutoSize { get { return base.AutoSize; } set { base.AutoSize = value; Fit(); } }
+  protected override void OnTextChanged(EventArgs e) { Fit(); Invalidate(); base.OnTextChanged(e); }
+  protected override void OnFontChanged(EventArgs e) { Fit(); Invalidate(); base.OnFontChanged(e); }
+  void Fit() {
+    if (AutoSize) Size = new Size(Measure(Text) + Th.D(2), Font.Height + Th.D(2));
+  }
+
+  int Measure(string t) { return TextRenderer.MeasureText(t, Font, new Size(int.MaxValue, int.MaxValue), Flags).Width; }
+  // How far text moves the pen, trailing spaces included (a bare measure is off by a few pixels).
+  int Advance(string t) { return t.Length == 0 ? 0 : Measure(t + "|") - Measure("|"); }
+
+  // The text wrapped to the width: each line's first character and length.
+  List<KeyValuePair<int, int>> Lines() {
+    var lines = new List<KeyValuePair<int, int>>();
+    int start = 0;
+    while (start < Text.Length) {
+      int end = start;
+      for (int next = Text.IndexOf(' ', end + 1); ; next = Text.IndexOf(' ', next + 1)) {
+        int cut = next < 0 ? Text.Length : next;
+        if (end > start && Measure(Text.Substring(start, cut - start)) > Width) break;
+        end = cut;
+        if (next < 0) break;
+      }
+      lines.Add(new KeyValuePair<int, int>(start, end - start));
+      start = end + 1;
+    }
+    return lines;
+  }
+
+  protected override void OnPaint(PaintEventArgs e) {
+    var g = e.Graphics;
+    hits.Clear();
+    bool underline = LinkBehavior != LinkBehavior.HoverUnderline || hover;
+    int ls = LinkArea.Start, le = LinkArea.Length < 0 ? Text.Length : LinkArea.Start + LinkArea.Length;
+    int y = 0;
+    foreach (KeyValuePair<int, int> line in Lines()) {
+      int s0 = line.Key, s3 = line.Key + line.Value;
+      int s1 = Math.Max(s0, Math.Min(ls, s3)), s2 = Math.Max(s1, Math.Min(le, s3));
+      int x = TextAlign == ContentAlignment.TopRight ? Width - Measure(Text.Substring(s0, s3 - s0)) : 0;
+      // the line in up to three runs: before the link, the link, after it
+      foreach (int[] run in new[] { new[] { s0, s1, 0 }, new[] { s1, s2, 1 }, new[] { s2, s3, 0 } }) {
+        if (run[1] <= run[0]) continue;
+        string t = Text.Substring(run[0], run[1] - run[0]);
+        int x0 = x + Advance(Text.Substring(s0, run[0] - s0)), w = Advance(Text.Substring(s0, run[1] - s0)) - (x0 - x);
+        Color c = run[2] == 1 ? (hover ? ActiveLinkColor : LinkColor) : ForeColor;
+        TextRenderer.DrawText(g, t, Font, new Point(x0, y), c, Flags);
+        if (run[2] == 1) {
+          hits.Add(new Rectangle(x0, y, w, Font.Height));
+          if (underline)
+            using (var pen = new Pen(c, Math.Max(1, Th.Scale)))
+              g.DrawLine(pen, x0, y + Font.Height - Th.D(3), x0 + w, y + Font.Height - Th.D(3));
+        }
+      }
+      y += Font.Height;
+    }
+  }
+
+  bool Over(Point p) { foreach (Rectangle r in hits) if (r.Contains(p)) return true; return false; }
+  protected override void OnMouseMove(MouseEventArgs e) {
+    bool now = Over(e.Location);
+    if (now != hover) { hover = now; Cursor = now ? Cursors.Hand : Cursors.Default; Invalidate(); }
+    base.OnMouseMove(e);
+  }
+  protected override void OnMouseLeave(EventArgs e) { if (hover) { hover = false; Cursor = Cursors.Default; Invalidate(); } base.OnMouseLeave(e); }
+  protected override void OnMouseClick(MouseEventArgs e) {
+    if (e.Button == MouseButtons.Left && Over(e.Location) && LinkClicked != null) LinkClicked(this, EventArgs.Empty);
+    base.OnMouseClick(e);
+  }
+}
+
+// A page or the foot: shows the backdrop, so its labels can be transparent.
+class Sky : Panel {
+  public Sky() {
+    DoubleBuffered = true;
+    SetStyle(ControlStyles.ResizeRedraw, true);
+  }
+  protected override void OnPaintBackground(PaintEventArgs e) { Th.Backdrop(e.Graphics, this); }
+}
+
+// The header: the deeper sky, "• SSX 3" in white with its line to the edge, the PC PORT tag and a
+// subtitle (as the settings menu's "• Settings").
 class Hero : Painted {
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;
     g.SmoothingMode = SmoothingMode.AntiAlias;
+    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
     float w = Width, h = Height;
-    Func<float, float, PointF> P = (x, y) => new PointF(x * w, y * h);
-
-    using (var bg = new LinearGradientBrush(new RectangleF(0, 0, w, h), Th.Caption, Th.Bg, 90f))
+    using (var bg = new LinearGradientBrush(new RectangleF(0, 0, w, h), Th.HeadL, Th.HeadR, 0f))
       g.FillRectangle(bg, 0, 0, w, h);
+    // A soft light from the top right.
     using (var glow = new GraphicsPath()) {
-      glow.AddEllipse(w * 0.52f, -h * 0.9f, w * 0.62f, h * 2.1f);
+      glow.AddEllipse(w * 0.55f, -h * 1.2f, w * 0.7f, h * 2.2f);
       using (var b = new PathGradientBrush(glow)) {
-        b.CenterColor = Color.FromArgb(60, Th.Accent);
-        b.SurroundColors = new[] { Color.FromArgb(0, Th.Accent) };
+        b.CenterColor = Color.FromArgb(46, 255, 255, 255);
+        b.SurroundColors = new[] { Color.FromArgb(0, 255, 255, 255) };
         g.FillPath(b, glow);
       }
     }
-    var rnd = new Random(11);
-    for (int i = 0; i < 46; i++) {
-      float sx = w * (0.42f + 0.58f * (float)rnd.NextDouble()), sy = h * 0.55f * (float)rnd.NextDouble();
-      float sz = Th.Scale * (rnd.Next(2) == 0 ? 1.2f : 2f);
-      using (var b = new SolidBrush(Color.FromArgb(rnd.Next(50, 170), 220, 240, 255))) g.FillEllipse(b, sx, sy, sz, sz);
-    }
 
-    var back = new[] { P(.40f, 1.02f), P(.53f, .46f), P(.60f, .60f), P(.71f, .17f), P(.80f, .44f),
-                       P(.88f, .30f), P(1.02f, .56f), P(1.02f, 1.02f) };
-    using (var b = new LinearGradientBrush(new RectangleF(0, h * .17f, w, h * .85f),
-                                           Color.FromArgb(34, 88, 116), Color.FromArgb(14, 30, 44), 90f))
-      g.FillPolygon(b, back);
-    var front = new[] { P(.49f, 1.02f), P(.64f, .52f), P(.70f, .64f), P(.83f, .25f), P(.95f, .62f),
-                        P(1.02f, .48f), P(1.02f, 1.02f) };
-    using (var b = new LinearGradientBrush(new RectangleF(0, h * .25f, w, h * .78f),
-                                           Color.FromArgb(96, 206, 240), Color.FromArgb(16, 54, 78), 90f))
-      g.FillPolygon(b, front);
-    using (var snow = new SolidBrush(Color.FromArgb(240, 248, 253)))
-    using (var dimSnow = new SolidBrush(Color.FromArgb(170, 220, 236, 245))) {
-      Cap(g, dimSnow, P(.71f, .17f), P(.60f, .60f), P(.80f, .44f), .30f);
-      Cap(g, dimSnow, P(.53f, .46f), P(.40f, 1.02f), P(.60f, .60f), .22f);
-      Cap(g, snow, P(.83f, .25f), P(.70f, .64f), P(.95f, .62f), .34f);
-      Cap(g, snow, P(.64f, .52f), P(.49f, 1.02f), P(.70f, .64f), .26f);
-    }
-    using (var pen = new Pen(Color.FromArgb(215, 245, 251, 255), Th.D(3)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-      g.DrawBezier(pen, P(.57f, 1.0f), P(.70f, .72f), P(.79f, 1.04f), P(.98f, .74f));
-    using (var line = new LinearGradientBrush(new RectangleF(0, h - 2, w, 2), Th.Accent, Color.FromArgb(0, Th.Accent), 0f))
-      g.FillRectangle(line, 0, h - Th.D(2), w, Th.D(2));
-
-    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-    using (var title = new Font("Segoe UI Black", 32f, FontStyle.Italic))
+    using (var title = Th.Semi(30f))
     using (var pill = Th.Semi(9f))
     using (var sub = Th.F(10.5f, FontStyle.Regular))
-    using (var white = new SolidBrush(Th.Text))
-    using (var accent = new SolidBrush(Th.Accent))
-    using (var dim = new SolidBrush(Th.Dim)) {
-      float x = Th.D(36), y = Th.D(20);
-      g.DrawString("SSX 3", title, white, x, y);
-      SizeF ts = g.MeasureString("SSX 3", title);
+    using (var white = new SolidBrush(Th.White))
+    using (var shadow = new SolidBrush(Color.FromArgb(77, 0, 0, 0)))
+    using (var soft = new SolidBrush(Color.FromArgb(235, 255, 255, 255))) {
+      const string text = "• SSX 3";
+      float x = Th.D(40), y = Th.D(14);
+      g.DrawString(text, title, shadow, x + Th.D(2), y + Th.D(2));
+      g.DrawString(text, title, white, x, y);
+      SizeF ts = g.MeasureString(text, title);
       SizeF ps = g.MeasureString("PC PORT", pill);
-      var pr = new RectangleF(x + ts.Width + Th.D(4), y + ts.Height / 2 - ps.Height / 2 - Th.D(3),
-                              ps.Width + Th.D(14), ps.Height + Th.D(6));
-      using (var path = Th.Round(pr, pr.Height / 2))
-      using (var pen = new Pen(Th.Accent, Th.Scale * 1.4f)) g.DrawPath(pen, path);
-      g.DrawString("PC PORT", pill, accent, pr.X + Th.D(7), pr.Y + Th.D(3));
-      g.DrawString("Native Windows version, recompiled on your PC from your own original Xbox disc", sub, dim,
+      float mid = y + ts.Height * 0.56f;
+      var pr = new RectangleF(x + ts.Width + Th.D(4), mid - (ps.Height + Th.D(6)) / 2, ps.Width + Th.D(14), ps.Height + Th.D(6));
+      using (var path = Th.Pill(pr))
+      using (var pen = new Pen(Th.White, Th.Scale * 1.4f)) g.DrawPath(pen, path);
+      g.DrawString("PC PORT", pill, white, pr.X + Th.D(7), pr.Y + Th.D(3));
+      g.FillRectangle(soft, pr.Right + Th.D(16), mid - Th.D(1), w - pr.Right - Th.D(16), Th.D(2));
+      g.DrawString("Native Windows version, recompiled on your PC from your own original Xbox disc", sub, soft,
                    x + Th.D(3), y + ts.Height + Th.D(2));
     }
-  }
-
-  static PointF Lerp(PointF a, PointF b, float t) { return new PointF(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t); }
-
-  static void Cap(Graphics g, Brush b, PointF peak, PointF left, PointF right, float f) {
-    PointF l = Lerp(peak, left, f), r = Lerp(peak, right, f);
-    g.FillPolygon(b, new[] { peak, r, Lerp(Lerp(l, r, .72f), peak, .12f), Lerp(Lerp(l, r, .5f), peak, -.08f),
-                             Lerp(Lerp(l, r, .3f), peak, .28f), l });
   }
 }
 
@@ -599,36 +759,38 @@ class StepRail : Painted {
 
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;
-    g.Clear(Th.Rail);
     g.SmoothingMode = SmoothingMode.AntiAlias;
-    using (var pen = new Pen(Th.Border)) g.DrawLine(pen, Width - 1, 0, Width - 1, Height);
-    using (var f = Th.Semi(8f)) TextRenderer.DrawText(g, "SETUP", f, new Point(Th.D(28), Th.D(28)), Th.Faint);
+    using (var f = Th.Semi(8f)) TextRenderer.DrawText(g, "SETUP", f, new Point(Th.D(42), Th.D(28)), Th.Faint);
 
-    float cx = Th.D(41), r = Th.D(13);
+    float cx = Th.D(56), r = Th.D(13), step = Th.D(58);
     for (int i = 0; i < Items.Length; i++) {
-      float cy = Th.D(80) + i * Th.D(58);
+      float cy = Th.D(80) + i * step;
       bool done = i < Current, cur = i == Current;
       if (i < Items.Length - 1)
-        using (var pen = new Pen(done ? Color.FromArgb(150, Th.Accent) : Th.Border, Th.D(2)))
-          g.DrawLine(pen, cx, cy + r + Th.D(4), cx, cy + Th.D(58) - r - Th.D(4));
+        using (var pen = new Pen(done ? Th.Slate : Color.FromArgb(110, Th.Faint), Th.D(2)))
+          g.DrawLine(pen, cx, cy + r + Th.D(6), cx, cy + step - r - Th.D(6));
+      if (cur)
+        using (var path = Th.Pill(new RectangleF(cx - r - Th.D(5), cy - r - Th.D(5), Width - Th.D(18) - (cx - r - Th.D(5)),
+                                                 2 * r + Th.D(10))))
+        using (var b = new SolidBrush(Th.Accent)) g.FillPath(b, path);
       var circle = new RectangleF(cx - r, cy - r, 2 * r, 2 * r);
       if (done) {
-        using (var b = new SolidBrush(Th.Accent)) g.FillEllipse(b, circle);
-        Th.Tick(g, Th.Ink, cx, cy, r * 0.95f, Th.Scale * 2.2f);
+        using (var b = new SolidBrush(Th.Slate)) g.FillEllipse(b, circle);
+        Th.Tick(g, Th.White, cx, cy, r * 0.95f, Th.Scale * 2.2f);
       } else {
-        using (var b = new SolidBrush(cur ? Color.FromArgb(40, Th.Accent) : Th.Rail)) g.FillEllipse(b, circle);
-        using (var pen = new Pen(cur ? Th.Accent : Th.Border, Th.Scale * 1.8f)) g.DrawEllipse(pen, circle);
+        using (var pen = new Pen(cur ? Th.White : Th.Faint, Th.Scale * 1.8f)) g.DrawEllipse(pen, circle);
         using (var f = Th.Semi(9f))
-          TextRenderer.DrawText(g, (i + 1).ToString(), f, Rectangle.Round(circle), cur ? Th.Accent : Th.Faint,
+          TextRenderer.DrawText(g, (i + 1).ToString(), f, Rectangle.Round(circle), cur ? Th.White : Th.Faint,
                                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
       }
       using (var f = cur ? Th.Semi(10.5f) : Th.F(10.5f, FontStyle.Regular))
-        TextRenderer.DrawText(g, Items[i], f, new Rectangle(Th.D(66), (int)(cy - r), Width - Th.D(70), (int)(2 * r)),
-                              cur ? Th.Text : done ? Th.Dim : Th.Faint, TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, Items[i], f, new Rectangle(Th.D(82), (int)(cy - r), Width - Th.D(100), (int)(2 * r)),
+                              cur ? Th.White : done ? Th.Dim : Th.Faint, TextFormatFlags.VerticalCenter);
     }
   }
 }
 
+// A pill button: the orange bar (primary) or white (the others), as the settings menu's tabs.
 class FlatButton : Button {
   public bool Primary;
   bool hover, down;
@@ -649,18 +811,19 @@ class FlatButton : Button {
 
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;
-    g.Clear(Parent != null ? Parent.BackColor : Th.Bg);
+    Th.Backdrop(g, this);
     g.SmoothingMode = SmoothingMode.AntiAlias;
     Color fill, border, text;
     if (!Enabled) {
-      fill = Th.Surface; border = Th.Surface2; text = Th.Faint;
+      fill = Color.FromArgb(90, 255, 255, 255); border = Color.FromArgb(120, 255, 255, 255); text = Th.Faint;
     } else if (Primary) {
-      fill = down ? Th.AccentDown : hover ? Th.AccentHover : Th.Accent; border = fill; text = Th.Ink;
+      fill = down ? Th.AccentDown : hover ? Th.AccentHover : Th.Accent; border = fill; text = Th.White;
     } else {
-      fill = down ? Th.Surface : hover ? Th.Surface3 : Th.Surface2; border = hover ? Th.Accent : Th.Border; text = Th.Text;
+      fill = down ? Color.FromArgb(200, 230, 240) : hover ? Th.White : Color.FromArgb(225, 255, 255, 255);
+      border = hover ? Th.Accent : Color.FromArgb(160, Th.Border); text = Th.Text;
     }
     var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-    using (var path = Th.Round(rect, Th.D(7)))
+    using (var path = Th.Pill(rect))
     using (var b = new SolidBrush(fill))
     using (var pen = new Pen(border, Th.Scale)) {
       g.FillPath(b, path);
@@ -668,8 +831,8 @@ class FlatButton : Button {
     }
     if (Focused && ShowFocusCues) {
       var ring = RectangleF.Inflate(rect, -Th.D(3), -Th.D(3));
-      using (var path = Th.Round(ring, Th.D(5)))
-      using (var pen = new Pen(Primary ? Color.FromArgb(120, Th.Ink) : Color.FromArgb(150, Th.Accent), Th.Scale))
+      using (var path = Th.Pill(ring))
+      using (var pen = new Pen(Primary ? Color.FromArgb(170, Th.White) : Color.FromArgb(150, Th.Accent), Th.Scale))
         g.DrawPath(pen, path);
     }
     TextRenderer.DrawText(g, Text, Font, ClientRectangle, text,
@@ -693,22 +856,22 @@ class Check : CheckBox {
 
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;
-    g.Clear(Parent != null ? Parent.BackColor : Th.Bg);
+    Th.Backdrop(g, this);
     g.SmoothingMode = SmoothingMode.AntiAlias;
     float s = Th.D(20);
     var box = new RectangleF(1, (Height - s) / 2, s, s);
     using (var path = Th.Round(box, Th.D(5))) {
-      using (var b = new SolidBrush(Checked ? Th.Accent : Th.Surface)) g.FillPath(b, path);
+      using (var b = new SolidBrush(Checked ? Th.Accent : Th.White)) g.FillPath(b, path);
       using (var pen = new Pen(Checked || hover || Focused ? Th.Accent : Th.Border, Th.Scale * 1.4f)) g.DrawPath(pen, path);
     }
-    if (Checked) Th.Tick(g, Th.Ink, box.X + s / 2, box.Y + s / 2, s * 0.62f, Th.Scale * 2.2f);
+    if (Checked) Th.Tick(g, Th.White, box.X + s / 2, box.Y + s / 2, s * 0.62f, Th.Scale * 2.2f);
     int tx = (int)s + Th.D(12);
     TextRenderer.DrawText(g, Text, Font, new Rectangle(tx, 0, Width - tx, Height), Th.Text,
                           TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
   }
 }
 
-// Rounded input box hosting a borderless TextBox.
+// Rounded white input box hosting a borderless TextBox.
 class Field : Panel {
   public readonly TextBox Box = new TextBox();
 
@@ -729,25 +892,26 @@ class Field : Panel {
 
   protected override void OnLayout(LayoutEventArgs e) {
     base.OnLayout(e);
-    int pad = Th.D(12);
+    int pad = Th.D(16);
     Box.Location = new Point(pad, (Height - Box.Height) / 2);
     Box.Width = Width - 2 * pad;
   }
 
+  protected override void OnPaintBackground(PaintEventArgs e) { Th.Backdrop(e.Graphics, this); }
+
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;
-    g.Clear(Parent != null ? Parent.BackColor : Th.Bg);
     g.SmoothingMode = SmoothingMode.AntiAlias;
-    using (var path = Th.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Th.D(7)))
+    using (var path = Th.Pill(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f)))
     using (var b = new SolidBrush(Th.Surface))
-    using (var pen = new Pen(Box.Focused ? Th.Accent : Th.Border, Th.Scale * 1.2f)) {
+    using (var pen = new Pen(Box.Focused ? Th.Accent : Th.Border, Th.Scale * (Box.Focused ? 1.8f : 1.2f))) {
       g.FillPath(b, path);
       g.DrawPath(pen, path);
     }
   }
 }
 
-// Rounded panel with a coloured edge, a title and wrapped body text, or a list of items.
+// Rounded white panel with a coloured edge, a title and wrapped body text, or a list of items.
 class Card : Painted {
   public string Title = "", Body = "";
   // Instead of Body: one item per row, each with a dot.
@@ -774,14 +938,13 @@ class Card : Painted {
 
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;
-    g.Clear(Parent != null ? Parent.BackColor : Th.Bg);
     g.SmoothingMode = SmoothingMode.AntiAlias;
-    using (var path = Th.Round(new RectangleF(0, 0, Width - 1, Height - 1), Th.D(10))) {
-      using (var b = new SolidBrush(Th.Surface)) g.FillPath(b, path);
+    using (var path = Th.Round(new RectangleF(0, 0, Width - 1, Height - 1), Th.D(16))) {
+      using (var b = new SolidBrush(Color.FromArgb(170, 255, 255, 255))) g.FillPath(b, path);
       g.SetClip(path);
-      using (var b = new SolidBrush(Tone)) g.FillRectangle(b, 0, 0, Th.D(4), Height);
+      using (var b = new SolidBrush(Tone)) g.FillRectangle(b, 0, 0, Th.D(5), Height);
       g.ResetClip();
-      using (var pen = new Pen(Color.FromArgb(70, Tone), Th.Scale)) g.DrawPath(pen, path);
+      using (var pen = new Pen(Color.FromArgb(200, 255, 255, 255), Th.Scale)) g.DrawPath(pen, path);
     }
     int x = Th.D(24), inner = Width - Th.D(44);
     int th = TextRenderer.MeasureText(Title, titleFont, new Size(inner, 1000), TextFormatFlags.WordBreak).Height;
@@ -810,13 +973,12 @@ class Bullets : Painted {
 
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;
-    g.Clear(Th.Bg);
     g.SmoothingMode = SmoothingMode.AntiAlias;
     for (int i = 0; i < Items.Length; i++) {
       int y = i * Th.D(30);
       float r = Th.D(9), cy = y + Th.D(15);
-      using (var b = new SolidBrush(Color.FromArgb(45, Th.Accent))) g.FillEllipse(b, 0, cy - r, 2 * r, 2 * r);
-      Th.Tick(g, Th.Accent, r, cy, r * 0.95f, Th.Scale * 1.8f);
+      using (var b = new SolidBrush(Th.Accent)) g.FillEllipse(b, 0, cy - r, 2 * r, 2 * r);
+      Th.Tick(g, Th.White, r, cy, r * 0.95f, Th.Scale * 1.8f);
       TextRenderer.DrawText(g, Items[i], font, new Rectangle(Th.D(30), y, Width - Th.D(30), Th.D(30)), Th.Text,
                             TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
@@ -831,7 +993,6 @@ class StageList : Painted {
 
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;
-    g.Clear(Th.Bg);
     g.SmoothingMode = SmoothingMode.AntiAlias;
     for (int i = 0; i < Items.Length; i++) {
       int y = i * Th.D(34);
@@ -840,12 +1001,12 @@ class StageList : Painted {
       bool done = i < Current, cur = i == Current;
       Color textColor = Th.Faint;
       if (done) {
-        using (var b = new SolidBrush(Th.Accent)) g.FillEllipse(b, circle);
-        Th.Tick(g, Th.Ink, cx, cy, r, Th.Scale * 1.9f);
+        using (var b = new SolidBrush(Th.Slate)) g.FillEllipse(b, circle);
+        Th.Tick(g, Th.White, cx, cy, r, Th.Scale * 1.9f);
         textColor = Th.Dim;
       } else if (cur && Failed) {
         using (var b = new SolidBrush(Th.Bad)) g.FillEllipse(b, circle);
-        using (var pen = new Pen(Th.Ink, Th.Scale * 1.9f)) {
+        using (var pen = new Pen(Th.White, Th.Scale * 1.9f)) {
           float k = r * 0.38f;
           g.DrawLine(pen, cx - k, cy - k, cx + k, cy + k);
           g.DrawLine(pen, cx - k, cy + k, cx + k, cy - k);
@@ -855,10 +1016,10 @@ class StageList : Painted {
         using (var pen = new Pen(Th.Accent, Th.Scale * 1.8f)) g.DrawEllipse(pen, circle);
         int a = 110 + (int)(110 * Math.Sin(Pulse * 0.25));
         float k = r * 0.48f;
-        using (var b = new SolidBrush(Color.FromArgb(a, Th.Accent))) g.FillEllipse(b, cx - k, cy - k, 2 * k, 2 * k);
+        using (var b = new SolidBrush(Color.FromArgb(a, Th.Band))) g.FillEllipse(b, cx - k, cy - k, 2 * k, 2 * k);
         textColor = Th.Text;
       } else {
-        using (var pen = new Pen(Th.Border, Th.Scale * 1.6f)) g.DrawEllipse(pen, circle);
+        using (var pen = new Pen(Color.FromArgb(150, Th.Faint), Th.Scale * 1.6f)) g.DrawEllipse(pen, circle);
       }
       using (var f = cur ? Th.Semi(10.5f) : Th.F(10.5f, FontStyle.Regular))
         TextRenderer.DrawText(g, Items[i], f, new Rectangle(Th.D(32), y, Width - Th.D(32), Th.D(34)), textColor,
@@ -874,27 +1035,26 @@ class Bar : Painted {
 
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;
-    g.Clear(Th.Bg);
     g.SmoothingMode = SmoothingMode.AntiAlias;
     float h = Height - 1;
-    using (var track = Th.Round(new RectangleF(0, 0, Width - 1, h), h / 2))
-    using (var b = new SolidBrush(Th.Surface2)) g.FillPath(b, track);
+    using (var track = Th.Pill(new RectangleF(0, 0, Width - 1, h)))
+    using (var b = new SolidBrush(Color.FromArgb(170, 255, 255, 255))) g.FillPath(b, track);
     float fw = Math.Max(h, (Width - 1) * Math.Min(1f, Value));
     if (Value <= 0) return;
     var fill = new RectangleF(0, 0, fw, h);
-    using (var path = Th.Round(fill, h / 2)) {
+    using (var path = Th.Pill(fill)) {
       if (Failed) {
         using (var b = new SolidBrush(Th.Bad)) g.FillPath(b, path);
         return;
       }
-      using (var b = new LinearGradientBrush(new RectangleF(0, 0, fw + 1, h), Color.FromArgb(38, 140, 196), Th.Accent, 0f))
+      using (var b = new LinearGradientBrush(new RectangleF(0, 0, fw + 1, h), Th.Accent, Th.Band, 0f))
         g.FillPath(b, path);
       if (Value < 1f) {
         float band = Th.D(140), x = (Phase * Th.D(7)) % (fw + band) - band;
         g.SetClip(path);
         using (var b = new LinearGradientBrush(new RectangleF(x, 0, band, h), Color.Transparent, Color.Transparent, 0f)) {
           var blend = new ColorBlend(3);
-          blend.Colors = new[] { Color.FromArgb(0, 255, 255, 255), Color.FromArgb(110, 255, 255, 255), Color.FromArgb(0, 255, 255, 255) };
+          blend.Colors = new[] { Color.FromArgb(0, 255, 255, 255), Color.FromArgb(120, 255, 255, 255), Color.FromArgb(0, 255, 255, 255) };
           blend.Positions = new[] { 0f, 0.5f, 1f };
           b.InterpolationColors = blend;
           g.FillRectangle(b, x, 0, band, h);
@@ -908,11 +1068,10 @@ class Bar : Painted {
 class Badge : Painted {
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;
-    g.Clear(Th.Bg);
     g.SmoothingMode = SmoothingMode.AntiAlias;
     var r = new RectangleF(1, 1, Width - 3, Height - 3);
-    using (var b = new LinearGradientBrush(r, Th.AccentHover, Color.FromArgb(38, 140, 196), 60f)) g.FillEllipse(b, r);
-    Th.Tick(g, Th.Ink, Width / 2f, Height / 2f, Width * 0.42f, Th.Scale * 3.2f);
+    using (var b = new LinearGradientBrush(r, Th.Band, Th.Accent, 60f)) g.FillEllipse(b, r);
+    Th.Tick(g, Th.White, Width / 2f, Height / 2f, Width * 0.42f, Th.Scale * 3.2f);
   }
 }
 
@@ -957,7 +1116,7 @@ class InstallerForm : Form {
   Label isoHint, folderHint;
 
   Label installTitle, installStatus, percentLabel, elapsedLabel;
-  LinkLabel detailsLink;
+  Link detailsLink;
   readonly Bar bar = new Bar();
   readonly StageList stageList = new StageList();
   readonly TextBox logBox = new TextBox();
@@ -991,7 +1150,7 @@ class InstallerForm : Form {
     this.folder = folder;
     Text = "SSX 3 PC Port";
     AutoScaleMode = AutoScaleMode.None;
-    ClientSize = new Size(Th.D(900), Th.D(690));
+    ClientSize = new Size(Th.D(900), Th.D(724));
     FormBorderStyle = FormBorderStyle.FixedSingle;
     MaximizeBox = false;
     StartPosition = FormStartPosition.CenterScreen;
@@ -1000,23 +1159,25 @@ class InstallerForm : Form {
     Font = Th.F(10f, FontStyle.Regular);
     Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);  // ssx3.ico, embedded at compile time
 
-    int heroH = Th.D(140), railW = Th.D(220), footH = Th.D(64);
-    int contentH = ClientSize.Height - heroH - footH;
+    // The foot strip sits above the orange band that runs along the bottom (Th.Backdrop).
+    int heroH = Th.D(112), railW = Th.D(232), footH = Th.D(62);
+    int footY = ClientSize.Height - Th.D(28) - footH;
+    int contentH = footY - heroH;
+    Th.Client = ClientSize; Th.HeroH = heroH; Th.RailW = railW; Th.FootY = footY; Th.FootH = footH;
     Controls.Add(new Hero { Bounds = new Rectangle(0, 0, ClientSize.Width, heroH) });
     rail.Items = new[] { "Welcome", "Your game", "Install", "Play" };
     rail.Bounds = new Rectangle(0, heroH, railW, contentH);
     Controls.Add(rail);
 
     for (int i = 0; i < pages.Length; i++) {
-      pages[i] = new Panel { Bounds = new Rectangle(railW, heroH, ClientSize.Width - railW, contentH),
-                             BackColor = Th.Bg, Visible = false };
+      pages[i] = new Sky { Bounds = new Rectangle(railW, heroH, ClientSize.Width - railW, contentH), Visible = false };
       Controls.Add(pages[i]);
     }
     BuildWelcome(pages[0]);
     BuildGame(pages[1]);
     BuildInstall(pages[2]);
     BuildDone(pages[3]);
-    BuildFooter(heroH + contentH, footH);
+    BuildFooter(footY, footH);
     string iso = Install.IsoOf(folder);
     if (iso != null) isoField.Box.Text = iso;
 
@@ -1044,11 +1205,13 @@ class InstallerForm : Form {
     base.OnHandleCreated(e);
     try {
       int on = 1;
-      DwmSetWindowAttribute(Handle, 20, ref on, 4);  // dark title bar
+      DwmSetWindowAttribute(Handle, 20, ref on, 4);  // dark title bar: white caption text
       int color = Th.Caption.R | (Th.Caption.G << 8) | (Th.Caption.B << 16);
-      DwmSetWindowAttribute(Handle, 35, ref color, 4);  // caption colour (Windows 11)
+      DwmSetWindowAttribute(Handle, 35, ref color, 4);  // caption colour (Windows 11): the header's blue
     } catch (Exception) { }
   }
+
+  protected override void OnPaintBackground(PaintEventArgs e) { Th.Backdrop(e.Graphics, this); }
 
   int PageWidth { get { return pages[0].Width - 2 * Th.D(40); } }
 
@@ -1074,8 +1237,7 @@ class InstallerForm : Form {
     // The setup installs Microsoft's build tools when they're missing: say whose license that accepts.
     const string tools = "A PC without Microsoft's Visual Studio Build Tools gets them installed: by installing " +
                          "SSX 3 you accept the Visual Studio license terms.";
-    var license = new LinkLabel { Text = tools, Font = Th.F(9.5f, FontStyle.Regular), BackColor = Th.Bg,
-                                  ForeColor = Th.Faint, LinkColor = Th.Accent, ActiveLinkColor = Th.AccentHover,
+    var license = new Link { Text = tools, Font = Th.F(9.5f, FontStyle.Regular), ForeColor = Th.Faint, LinkColor = Th.Link, ActiveLinkColor = Th.Accent,
                                   Bounds = new Rectangle(x, card.Bottom + Th.D(14), w, Th.D(40)) };
     license.LinkArea = new LinkArea(tools.IndexOf("Visual Studio license terms"), "Visual Studio license terms".Length);
     license.LinkClicked += delegate { Process.Start("https://visualstudio.microsoft.com/license-terms/"); };
@@ -1123,8 +1285,7 @@ class InstallerForm : Form {
     installStatus.AutoEllipsis = true;
     bar.Bounds = new Rectangle(x, Th.D(104), w, Th.D(10));
     elapsedLabel = Th.Label("", Th.F(9.5f, FontStyle.Regular), Th.Faint, x, Th.D(122), w / 2, Th.D(22));
-    detailsLink = new LinkLabel { Text = "Show details", Font = Th.F(9.5f, FontStyle.Regular), BackColor = Th.Bg,
-                                  LinkColor = Th.Accent, ActiveLinkColor = Th.AccentHover,
+    detailsLink = new Link { Text = "Show details", Font = Th.F(9.5f, FontStyle.Regular), LinkColor = Th.Link, ActiveLinkColor = Th.Accent,
                                   LinkBehavior = LinkBehavior.HoverUnderline, TextAlign = ContentAlignment.TopRight,
                                   Bounds = new Rectangle(x + w / 2, Th.D(122), w / 2, Th.D(22)) };
     detailsLink.LinkClicked += delegate { ShowLog(!logBox.Visible); };
@@ -1184,8 +1345,7 @@ class InstallerForm : Form {
     var dlc = new FlatButton("Rebuild", false) {
       Bounds = new Rectangle(x + Th.D(364), y + Th.D(46), Th.D(170), Th.D(44)) };
     dlc.Click += delegate { MakeShortcut(); ShowPage(1); };
-    var open = new LinkLabel { Text = "Open the SSX 3 folder", Font = Th.F(9.5f, FontStyle.Regular), BackColor = Th.Bg,
-                               LinkColor = Th.Accent, ActiveLinkColor = Th.AccentHover,
+    var open = new Link { Text = "Open the SSX 3 folder", Font = Th.F(9.5f, FontStyle.Regular), LinkColor = Th.Link, ActiveLinkColor = Th.Accent,
                                LinkBehavior = LinkBehavior.HoverUnderline, AutoSize = true,
                                Location = new Point(x, y + Th.D(104)) };
     open.LinkClicked += delegate {
@@ -1259,17 +1419,14 @@ class InstallerForm : Form {
   void Ui(Action action) { if (!IsDisposed) BeginInvoke(action); }
 
   void BuildFooter(int y, int h) {
-    var foot = new Panel { Bounds = new Rectangle(0, y, ClientSize.Width, h), BackColor = Th.Rail };
-    foot.Paint += delegate(object s, PaintEventArgs e) {
-      using (var pen = new Pen(Th.Border)) e.Graphics.DrawLine(pen, 0, 0, foot.Width, 0);
-    };
-    var link = new LinkLabel { Text = "github.com/AmarilloNL/ssx3-recomp", Font = Th.F(9.5f, FontStyle.Regular),
-                               BackColor = Th.Rail, LinkColor = Th.Faint, ActiveLinkColor = Th.Accent,
-                               LinkBehavior = LinkBehavior.HoverUnderline, AutoSize = true,
-                               Location = new Point(Th.D(28), (h - Th.D(18)) / 2) };
+    var foot = new Sky { Bounds = new Rectangle(0, y, ClientSize.Width, h) };
+    var link = new Link { Text = "github.com/AmarilloNL/ssx3-recomp", Font = Th.F(9.5f, FontStyle.Regular),
+                               LinkColor = Color.FromArgb(225, 236, 246),
+                               ActiveLinkColor = Th.White, LinkBehavior = LinkBehavior.HoverUnderline, AutoSize = true,
+                               Location = new Point(Th.D(58), (h - Th.D(18)) / 2) };
     link.LinkClicked += delegate { Process.Start(RepoUrl); };
     int bw = Th.D(124), bh = Th.D(40), by = (h - bh) / 2;
-    nextButton.Bounds = new Rectangle(ClientSize.Width - Th.D(28) - bw, by, bw, bh);
+    nextButton.Bounds = new Rectangle(ClientSize.Width - Th.D(26) - bw, by, bw, bh);
     backButton.Bounds = new Rectangle(nextButton.Left - Th.D(12) - Th.D(104), by, Th.D(104), bh);
     nextButton.Click += delegate { Next(); };
     backButton.Click += delegate { Back(); };
