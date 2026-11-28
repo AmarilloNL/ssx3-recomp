@@ -34,24 +34,16 @@ Remove-Item $zip, $id -ErrorAction SilentlyContinue
 if ($failed) { throw "compile failed" }
 
 # The release zip for RecompLauncher (recomplauncher.json, docs at recomplauncher.com): ssx3-recomp.exe
-# and recomplauncher.json at its top. prepare.version is this version, so after an update the
-# launcher runs the build again (each release carries new source).
+# and recomplauncher.json at its top. Every new release runs the setup step again by itself, and
+# ssx3-recomp.exe --prepare says "Already built" when that version is built.
 $version = (Get-Item "$here\ssx3-recomp.exe").VersionInfo.ProductVersion
-if (Test-Path "$root\recomplauncher.json") {
-    $json = [IO.File]::ReadAllText("$root\recomplauncher.json")
-    $versionKey = '("version"\s*:\s*")[^"]*(")'  # prepare.version: the file's only "version"
-    if ([regex]::Matches($json, $versionKey).Count -ne 1) { throw "recomplauncher.json needs exactly one `"version`" (prepare.version)" }
-    $json = [regex]::Replace($json, $versionKey, "`${1}$version`${2}")
-    $stage = Join-Path $env:TEMP "ssx3-recomp-release"
-    Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory $stage | Out-Null
-    Copy-Item "$here\ssx3-recomp.exe" $stage
-    [IO.File]::WriteAllText("$stage\recomplauncher.json", $json, (New-Object Text.UTF8Encoding $false))
-    $release = "$here\ssx3-recomp-v$version-Windows-x64.zip"
-    Remove-Item $release -ErrorAction SilentlyContinue
-    Compress-Archive "$stage\*" $release
-    Remove-Item $stage -Recurse -Force
-    Get-Item "$here\ssx3-recomp.exe", $release | Select-Object Name, Length, @{n = 'Source'; e = { $sha } }
-} else {
-    Get-Item "$here\ssx3-recomp.exe" | Select-Object Name, Length, @{n = 'Source'; e = { $sha } }
-}
+if (-not (Test-Path "$root\recomplauncher.json")) { throw "recomplauncher.json is missing: every release carries it" }
+$stage = Join-Path $env:TEMP "ssx3-recomp-release"
+Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory $stage | Out-Null
+Copy-Item "$here\ssx3-recomp.exe", "$root\recomplauncher.json" $stage
+$release = "$here\ssx3-recomp-v$version-Windows-x64.zip"
+Remove-Item $release -ErrorAction SilentlyContinue
+Compress-Archive "$stage\*" $release
+Remove-Item $stage -Recurse -Force
+Get-Item "$here\ssx3-recomp.exe", $release | Select-Object Name, Length, @{n = 'Source'; e = { $sha } }

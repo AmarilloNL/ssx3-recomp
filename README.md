@@ -8,6 +8,8 @@
 [![Discord](https://img.shields.io/badge/Discord-join-5865f2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/5GyEyDJ8BX)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=for-the-badge)](LICENSE)
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 </div>
 
 > [!WARNING]
@@ -49,8 +51,10 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 4 | **Play SSX 3**, or use the `SSX 3` shortcut on your desktop. |
 
 You need about **15 GB** of free space and an internet connection for the first install. Your
-disc's files are copied into the folder; nothing is downloaded from EA. It also works with
-[RecompLauncher](https://recomplauncher.com) (`recomplauncher.json`).
+disc's files are copied into the folder; nothing is downloaded from EA.
+
+**With [RecompLauncher](https://recomplauncher.com):** pick your disc image there, and it checks it,
+sets SSX 3 up, keeps it up to date and shows the game's settings on its page.
 
 ## 🔄 Updating
 

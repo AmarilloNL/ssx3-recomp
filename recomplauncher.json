@@ -3,21 +3,28 @@
   "format": 1,
   "name": "SSX 3",
   "repo": "AmarilloNL/ssx3-recomp",
-  "min": "0.90.0-beta.51",
-  "game": {
-    "kind": "iso_or_folder",
-    "label": "Your copy of SSX 3 for the original Xbox, from your own disc (the Europe release, English, French, German and Spanish): its disc image (.iso), or the extracted disc's folder with default.xbe. Its files are copied into the game's folder when it is set up.",
-    "check": { "file": "default.xbe", "xdvdfs": "default.xbe" },
-    "dumps": [
-      { "name": "Europe (En,Fr,De,Es)", "size": 2286026752, "crc32": "7ca54a78" }
-    ]
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your copy of SSX 3 for the original Xbox, from your own disc (the Europe release, English, French, German and Spanish): its disc image (.iso), or the extracted disc's folder with default.xbe. Its files are copied into the game's folder when it is set up.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }],
+      "check": { "file": "default.xbe", "xdvdfs": "default.xbe" },
+      "dumps": [
+        { "name": "Europe (En,Fr,De,Es)", "size": 7825162240, "crc32": "29a8d202" }
+      ]
+    }
+  ],
+  "start": {
+    "program": ["ssx3-recomp.exe"],
+    "args": ["--play"]
   },
-  "inputs": [],
+  "system": {
+    "windows": { "graphics": { "vulkan": "1.3" } }
+  },
   "prepare": {
     "program": ["ssx3-recomp.exe"],
-    "args": ["--prepare", "--game", "{game}"],
+    "args": ["--prepare", "--game", "{input:game}"],
     "label": "Recompiling SSX 3 for your PC from your disc (10 to 30 minutes the first time)",
-    "timeout": 7200,
     "options": [
       {
         "id": "vs_build_tools",
@@ -29,16 +36,12 @@
         "license": { "name": "Microsoft Visual Studio license terms", "url": "https://visualstudio.microsoft.com/license-terms/" }
       }
     ],
-    "version": "0.2.0",
     "done": ["{install}/source/dist/SSX3/ssx3.exe"]
   },
   "saves": [
     "{install}/source/dist/SSX3/userdata/UDATA",
     "{install}/source/dist/SSX3/ssx3.toml"
   ],
-  "start": {
-    "program": ["source/dist/SSX3/ssx3.exe", "ssx3-recomp.exe"]
-  },
   "config": [
     {
       "id": "main",
