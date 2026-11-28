@@ -21,6 +21,8 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stddef.h>   /* ptrdiff_t */
+#include <stdlib.h>   /* getenv */
+#include <string.h>   /* memcpy */
 
 /* ── ICALL trace ring buffer ───────────────────────────────── */
 
@@ -242,7 +244,51 @@ void sub_00234BE0(void)
  * once per shown frame). Counted so the widescreen option shows those frames
  * 4:3, pillarboxed, instead of stretched (ssx3_menu.cpp, per flip). */
 volatile long g_ssx3_movie_frames;
+
+/* The movie player decodes into two buffers in turn (sub_001717B0: frame n
+ * into one, n+1 into the other) and presents each one, but the one D3D
+ * texture its quad samples (device +0xF78, bound once when the movie starts)
+ * keeps the first buffer's pixels: every other frame never reached the
+ * screen, and the 25 fps intro played at 12.5. So the buffer being presented
+ * is copied into the bound one when they differ. Only when both are the same
+ * linear image (the D3D resource's Size word against the buffer's header),
+ * inside contiguous memory. SSX3_MOVIE_COPY=0 turns it off. */
+extern __declspec(thread) uint32_t g_ecx;
+
+static void ssx3_movie_show(uint32_t obj)
+{
+    static int on = -1;
+    uint32_t hdr, dev, res, size, w, h, pitch, wh, bound, shown;
+    if (on < 0) {
+        const char *e = getenv("SSX3_MOVIE_COPY");
+        on = !(e && *e == '0');
+    }
+    if (!on || !obj)
+        return;
+    hdr = SSX3_MEM32(obj + 4);                 /* the buffer's image header */
+    dev = SSX3_MEM32(SSX3_D3D_DEVICE_PTR);
+    res = dev ? SSX3_MEM32(dev + 0xF78) : 0;   /* D3D texture, stage 0 */
+    if (!hdr || !res)
+        return;
+    size = SSX3_MEM32(res + 0x10);              /* D3D Size: w-1, h-1, pitch/64-1 */
+    w = (size & 0xFFFu) + 1;
+    h = ((size >> 12) & 0xFFFu) + 1;
+    pitch = ((size >> 24) + 1) * 64;
+    wh = SSX3_MEM32(hdr + 4);                   /* the header's 16-bit w, h */
+    if ((wh & 0xFFFFu) != w || (wh >> 16) != h || pitch != w * 2)
+        return;
+    bound = (SSX3_MEM32(res + 4) & 0x0FFFFFFFu) | 0x80000000u;
+    shown = hdr + 0x10;
+    if (shown == bound || (shown & 0xF0000000u) != 0x80000000u ||
+        (shown & 0x0FFFFFFFu) + pitch * h > 0x04000000u ||
+        (bound & 0x0FFFFFFFu) + pitch * h > 0x04000000u)
+        return;
+    memcpy((void *)((uintptr_t)g_xbox_mem_offset + bound),
+           (const void *)((uintptr_t)g_xbox_mem_offset + shown), (size_t)pitch * h);
+}
+
 void sub_00171410_enter(void)
 {
     g_ssx3_movie_frames++;
+    ssx3_movie_show(g_ecx);
 }
