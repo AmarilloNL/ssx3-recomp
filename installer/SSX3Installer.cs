@@ -78,8 +78,12 @@ static class Program {
     bool setup = rebuild || (args.Length > 0 && args[0] == "--setup");
     if (!setup && args.Length > 0 && Install.Built(folder)) {
       try {
-        Install.StartGame(folder, Array.FindAll(args, a => a != "--play"));
-        return 0;
+        Process game = Install.StartGame(folder, Array.FindAll(args, a => a != "--play"));
+        // RecompLauncher (recomplauncher.json starts ssx3-recomp.exe --play) follows the program it
+        // started: stay until the game closes, for its play time, save backups and exit codes.
+        if (!Install.UnderLauncher) return 0;
+        game.WaitForExit();
+        return game.ExitCode;
       } catch (Exception ex) {
         MessageBox.Show("SSX 3 couldn't be started: " + ex.Message, "SSX 3", MessageBoxButtons.OK, MessageBoxIcon.Warning);
       }
@@ -139,6 +143,12 @@ static class Program {
     try {
       folder = Path.GetFullPath(folder);
       Install.UserData(folder);
+      // RecompLauncher runs its setup step again for every release: this version built already.
+      if (prepare && Install.Built(folder) && !Install.NeedsRebuild(folder)) {
+        Console.WriteLine("progress 1 Already built");
+        return 0;
+      }
+      if (prepare) Install.ClearBuilt(folder);  // written again when the build has finished
       int code = InstallerForm.Build(Path.GetFullPath(iso), folder, line, null);
       if (code == 0 && Install.Built(folder)) {
         Install.MarkBuilt(folder);
@@ -204,6 +214,9 @@ static class Install {
   public static string Self { get { return Path.GetFullPath(Application.ExecutablePath); } }
   public static string Folder { get { return Path.GetDirectoryName(Self); } }
 
+  // Started by RecompLauncher, which installs and updates the port itself (RECOMPLAUNCHER=1).
+  public static bool UnderLauncher { get { return Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1"; } }
+
   public static string GameDir(string folder) { return Path.Combine(folder, "source\\dist\\SSX3"); }
   public static string GameExe(string folder) { return Path.Combine(GameDir(folder), "ssx3.exe"); }
   public static bool Built(string folder) { return File.Exists(GameExe(folder)); }
@@ -254,6 +267,10 @@ static class Install {
   // or the game was built by an older installer): building again brings the game up to date.
   public static bool NeedsRebuild(string folder) {
     return Built(folder) && ReadStamp(Stamp(folder, ".ssx3-built")) != SourceId;
+  }
+
+  public static void ClearBuilt(string folder) {
+    try { File.Delete(Stamp(folder, ".ssx3-built")); } catch (Exception) { }
   }
 
   public static void MarkBuilt(string folder) {
@@ -396,12 +413,12 @@ static class Install {
     thread.Start();
   }
 
-  public static void StartGame(string folder, string[] args) {
+  public static Process StartGame(string folder, string[] args) {
     UserData(folder);  // also an install built before the game was always portable
     string exe = GameExe(folder);
     var arguments = new StringBuilder();
     foreach (string arg in args) arguments.Append(arguments.Length > 0 ? " " : "").Append(Quote(arg));
-    Process.Start(new ProcessStartInfo(exe, arguments.ToString()) {
+    return Process.Start(new ProcessStartInfo(exe, arguments.ToString()) {
       WorkingDirectory = Path.GetDirectoryName(exe), UseShellExecute = false });
   }
 
@@ -1319,7 +1336,8 @@ class InstallerForm : Form {
       Items = new[] { "F1 (or Back + Start) opens the settings: resolution, anti-aliasing, display mode.",
                       "The game's files were copied from your disc into this folder: the disc image can go.",
                       "Saves and settings stay in this folder.",
-                      "Check for updates gets the newest version and rebuilds SSX 3 with it." },
+                      Install.UnderLauncher ? "RecompLauncher keeps SSX 3 up to date."
+                                            : "Check for updates gets the newest version and rebuilds SSX 3 with it." },
       Tone = Th.Accent };
     tips.Bounds = new Rectangle(x, Th.D(112), w, tips.FitHeight(w));
     p.Controls.Add(tips);
@@ -1343,7 +1361,7 @@ class InstallerForm : Form {
       Bounds = new Rectangle(x + Th.D(172), y + Th.D(46), Th.D(180), Th.D(44)) };
     update.Click += delegate { MakeShortcut(); CheckForUpdates(update); };
     var dlc = new FlatButton("Rebuild", false) {
-      Bounds = new Rectangle(x + Th.D(364), y + Th.D(46), Th.D(170), Th.D(44)) };
+      Bounds = new Rectangle(x + Th.D(Install.UnderLauncher ? 172 : 364), y + Th.D(46), Th.D(170), Th.D(44)) };
     dlc.Click += delegate { MakeShortcut(); ShowPage(1); };
     var open = new Link { Text = "Open the SSX 3 folder", Font = Th.F(9.5f, FontStyle.Regular), LinkColor = Th.Link, ActiveLinkColor = Th.Accent,
                                LinkBehavior = LinkBehavior.HoverUnderline, AutoSize = true,
@@ -1352,7 +1370,7 @@ class InstallerForm : Form {
       Process.Start(new ProcessStartInfo("explorer.exe", "\"" + InstallFolder() + "\""));
     };
     p.Controls.Add(play);
-    p.Controls.Add(update);
+    if (!Install.UnderLauncher) p.Controls.Add(update);  // RecompLauncher updates the port itself
     p.Controls.Add(dlc);
     p.Controls.Add(open);
   }
