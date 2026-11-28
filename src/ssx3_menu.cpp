@@ -76,13 +76,15 @@ const char *const kTabs[] = {"Display", "Graphics", "Audio", "Controls"};
 // line running off to the right, dashed steel dividers, dark ink text, the
 // chosen item on a burnt-orange bar in white, and a slate strip at the foot
 // with the controller's coloured button hints. Shapes and colours only.
-// The panel: deeper sky top left to snow glow bottom right.
-const ImVec4 kSkyTL(0.42f, 0.65f, 0.83f, 1.0f), kSkyBR(0.90f, 0.95f, 0.99f, 1.0f);
+// The panel: light sky top left to snow glow bottom right, under a deeper sky
+// header for the white title. Text contrast 6.9:1 or better throughout.
+const ImVec4 kSkyTL(0.63f, 0.80f, 0.92f, 1.0f), kSkyBR(0.90f, 0.95f, 0.99f, 1.0f);
+const ImVec4 kHeadL(0.17f, 0.36f, 0.56f, 1.0f), kHeadR(0.33f, 0.56f, 0.76f, 1.0f);
 const ImVec4 kBand(0.93f, 0.43f, 0.08f, 1.0f);       // the orange frame
 const ImVec4 kBar(0.72f, 0.28f, 0.04f, 1.0f);        // the selection bar
 const ImVec4 kBarHot(0.82f, 0.35f, 0.07f, 1.0f);
 const ImVec4 kInk(0.07f, 0.14f, 0.24f, 1.0f);
-const ImVec4 kInkDim(0.20f, 0.31f, 0.43f, 1.0f);
+const ImVec4 kInkDim(0.13f, 0.22f, 0.32f, 1.0f);
 const ImVec4 kDash(0.30f, 0.37f, 0.45f, 0.85f);
 const ImVec4 kSlate(0.22f, 0.38f, 0.54f, 0.94f);
 const ImVec4 kWhite(1.0f, 1.0f, 1.0f, 1.0f);
@@ -460,13 +462,21 @@ void DrawMenu() {
         dl->AddRectFilled(wp, we, Col(kWhite), 22.0f * s);
         ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, wp, we, Col(kSkyTL), Col(kSkyBR));
     }
-    Band(dl, wp, we, s);
 
-    // Title: "• Settings" in white, a thin white line from it to the edge,
-    // a dashed rule under both.
+    // Title: "• Settings" in white on the deeper header, a thin white line
+    // from it to the edge, a dashed rule under both.
     ImGui::PushFont(g_title, kTitleSize);
     const char *title = "\xE2\x80\xA2 Settings";
     const ImVec2 tp = ImGui::GetCursorScreenPos();
+    {
+        // down to the dashed rule: the title, its spacing, the 2 px gap below
+        const float hb = tp.y + ImGui::GetTextLineHeight() + style.ItemSpacing.y * 2.0f + 2.0f * s;
+        const int v0 = dl->VtxBuffer.Size;
+        dl->AddRectFilled(wp, ImVec2(we.x, hb), Col(kWhite), 22.0f * s, ImDrawFlags_RoundCornersTop);
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, wp, ImVec2(we.x, wp.y),
+                                                      Col(kHeadL), Col(kHeadR));
+    }
+    Band(dl, wp, we, s);
     dl->AddText(ImVec2(tp.x + 2.0f * s, tp.y + 2.0f * s), Col(kInk, 0.35f), title);
     ImGui::PushStyleColor(ImGuiCol_Text, kWhite);
     ImGui::TextUnformatted(title);
