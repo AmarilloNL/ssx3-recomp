@@ -11,3 +11,4 @@ build-msvc/
 installer/*.zip
 build-player/
 build-ssx3.log
+installer/*.exe

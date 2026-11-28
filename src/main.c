@@ -673,9 +673,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
     /* Step 4: Set game directory for file I/O path translation */
     {
-        /* Saves in Documents\ssx3 (as SSX 2012's are in Documents\ssx), not
-         * the toolkit's shared %LOCALAPPDATA%\xboxrecomp. SSX3_USER_DIR moves
-         * the whole folder (test runs); RECOMP_SAVE_DIR just the saves. */
+        /* Where the game keeps its saves and disk images: userdata\ next to
+         * ssx3.exe when portable.txt is there (the setup's installs), else
+         * Documents\ssx3 -- not the toolkit's shared %LOCALAPPDATA%\xboxrecomp.
+         * SSX3_USER_DIR moves the whole folder (test runs); RECOMP_SAVE_DIR
+         * just the saves. */
         extern void xbox_path_init(const char *game_dir, const char *save_dir);
         wchar_t dir[MAX_PATH];
         char save[MAX_PATH * 3];
@@ -684,6 +686,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         int have = 0;
         if (user && *user)
             have = MultiByteToWideChar(CP_UTF8, 0, user, -1, dir, MAX_PATH) > 0;
+        else if (GetFileAttributesW(L"portable.txt") != INVALID_FILE_ATTRIBUTES)
+            /* Portable (the setup writes portable.txt next to ssx3.exe, as SSX
+             * 2012's does): everything in userdata\ here; the folder moves as
+             * a whole. The working directory is the exe's (above). */
+            have = GetFullPathNameW(L"userdata", MAX_PATH, dir, NULL) > 0;
         else
             have = SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PERSONAL, NULL, 0, dir)) &&
                    wcscat_s(dir, MAX_PATH, L"\\ssx3") == 0;
