@@ -88,7 +88,8 @@ extern ptrdiff_t g_xbox_mem_offset;
  * TODO: Set these from your xbe_parser output.
  * Run: py -3 -m tools.xbe_parser game/default.xbe
  */
-#define YOUR_GAME_ENTRY_POINT   0x00181AD2  /* XBE entry point VA */
+/* The release (Europe, USA) and its entry point: src/release/<release>.c (ssx3_release.h). */
+#include "ssx3_release.h"
 #define YOUR_GAME_XBE_PATH      "game\\default.xbe"
 #define YOUR_GAME_DIR            "game"
 
@@ -456,7 +457,7 @@ static DWORD WINAPI hang_sampler(LPVOID param)
         {   /* D3D fence state (see recomp_manual.c). */
             extern volatile uint32_t g_ssx3_last_fence;
             const uint8_t *m = (const uint8_t *)g_xbox_mem_offset;
-            uint32_t dev = *(const uint32_t *)(m + 0x0024B0D8u);
+            uint32_t dev = *(const uint32_t *)(m + ssx3_d3d_device);
             uint32_t sem = dev ? *(const uint32_t *)(m + dev + 0x30) : 0;
             fprintf(stderr, "[SAMPLE] main thread: waited fence %08X, newest %08X, "
                             "GPU semaphore %08X\n", g_ssx3_last_fence,
@@ -724,7 +725,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
      */
 
     printf("\n=== Initialization complete ===\n");
-    printf("Entry point: 0x%08X\n", YOUR_GAME_ENTRY_POINT);
+    printf("Game: %s, entry point 0x%08X\n", ssx3_release_name, ssx3_entry_va);
     printf("ESP: 0x%08X\n", g_esp);
 
     /* Build the flat dispatch table before the guest runs.

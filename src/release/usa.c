@@ -1,0 +1,23 @@
+/* SSX 3 (USA), original Xbox: default.xbe SHA-1 f077e2884e4d72a7d1e06bcfe6075aebfe6e63ab
+ * (version 1, built 2003-09-19 19:15 UTC from d:\ssx\code\xbox).
+ *
+ * Each address is the Europe one's (src/release/europe.c) found in this XBE by
+ * scripts/port-addresses.py: the same code, one match each.
+ *
+ * The recompiler reads this file's sub_XXXXXXXX names (scripts/regen.py --exclude-manual): keep each
+ * definition on one line, as below. What the hooks do: src/recomp_manual.c. */
+#include "../ssx3_release.h"
+
+const char ssx3_release_name[] = "SSX 3 (USA)";
+const uint32_t ssx3_entry_va = 0x00181A22u;
+const uint32_t ssx3_d3d_device = 0x00245CF8u;
+
+/* D3D BlockOnTime (Europe 0x00234BE0) */
+extern void sub_0022F800_gen(void);
+void sub_0022F800(void) { ssx3_block_on_time(); sub_0022F800_gen(); }
+
+/* the movie player's present (Europe 0x00171410; called by sub_00171700) */
+void sub_00171360_enter(void) { ssx3_movie_present(); }
+
+/* the half-rate getter (Europe 0x000A62F0; sub_000CC290 sets the flag) */
+void sub_000A62B0_enter(void) { ssx3_half_rate(); }

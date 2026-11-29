@@ -201,15 +201,19 @@ void recomp_unimpl(const char *text, uint32_t va)
     if (stop) abort();
 }
 
-/* ── SSX 3 (PAL Xbox, XDK 5558): D3D hooks ────────────────────────────────
+/* ── SSX 3 (XDK 5558): the hooks ─────────────────────────────────────────
  *
- * Addresses are for the PAL Xbox default.xbe (SHA-1 1ad088aa...). */
+ * Their bodies, for every release: src/release/<release>.c calls them from the
+ * game's functions there (sub_XXXXXXXX names are that release's addresses) and
+ * says where D3D's device pointer is (ssx3_release.h). Below, function names
+ * and addresses are the Europe release's. */
+#include "ssx3_release.h"
 
 #define SSX3_MEM32(va) (*(volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + (uint32_t)(va)))
 
-/* D3D's global device pointer. device+0x2C is the newest fence it inserted,
- * device+0x30 points at the semaphore word the GPU writes its progress to. */
-#define SSX3_D3D_DEVICE_PTR 0x0024B0D8u
+/* D3D's global device pointer (ssx3_d3d_device). device+0x2C is the newest
+ * fence it inserted, device+0x30 points at the semaphore word the GPU writes
+ * its progress to. */
 
 extern void nv2a_pb_set_semaphore_target(uint32_t guest_va);
 
@@ -219,7 +223,7 @@ extern void nv2a_pb_set_semaphore_target(uint32_t guest_va);
 static void ssx3_sync_gpu_semaphore(void)
 {
     static uint32_t current;
-    uint32_t dev = SSX3_MEM32(SSX3_D3D_DEVICE_PTR);
+    uint32_t dev = SSX3_MEM32(ssx3_d3d_device);
     uint32_t sem = dev ? SSX3_MEM32(dev + 0x30) : 0;
 
     if (sem && sem != current) {
@@ -229,15 +233,14 @@ static void ssx3_sync_gpu_semaphore(void)
     }
 }
 
-/* D3D BlockOnTime(fence, flags): waits until the GPU semaphore reaches fence. */
-extern void sub_00234BE0_gen(void);
+/* D3D BlockOnTime(fence, flags) (sub_00234BE0): waits until the GPU semaphore
+ * reaches fence. This runs first, then the game's own code. */
 extern __declspec(thread) uint32_t g_esp;
 volatile uint32_t g_ssx3_last_fence;    /* read by the hang sampler in main.c */
-void sub_00234BE0(void)
+void ssx3_block_on_time(void)
 {
     ssx3_sync_gpu_semaphore();
     g_ssx3_last_fence = SSX3_MEM32(g_esp + 4);  /* [esp] = return address */
-    sub_00234BE0_gen();
 }
 
 /* The movie player's present (sub_00171410: the intro and other .mad movies,
@@ -266,7 +269,7 @@ static void ssx3_movie_show(uint32_t obj)
     if (!on || !obj)
         return;
     hdr = SSX3_MEM32(obj + 4);                 /* the buffer's image header */
-    dev = SSX3_MEM32(SSX3_D3D_DEVICE_PTR);
+    dev = SSX3_MEM32(ssx3_d3d_device);
     res = dev ? SSX3_MEM32(dev + 0xF78) : 0;   /* D3D texture, stage 0 */
     if (!hdr || !res)
         return;
@@ -287,7 +290,7 @@ static void ssx3_movie_show(uint32_t obj)
            (const void *)((uintptr_t)g_xbox_mem_offset + shown), (size_t)pitch * h);
 }
 
-void sub_00171410_enter(void)
+void ssx3_movie_present(void)
 {
     g_ssx3_movie_frames++;
     ssx3_movie_show(g_ecx);
@@ -299,7 +302,7 @@ void sub_00171410_enter(void)
  * Its normal mode is 60, and a PC has the headroom, so the getter answers
  * "not half rate" and the game stays in that mode. SSX3_FPS30=1 keeps the
  * original drops. */
-void sub_000A62F0_enter(void)
+void ssx3_half_rate(void)
 {
     static int keep30 = -1, said;
     volatile uint8_t *flag = (volatile uint8_t *)((uintptr_t)g_xbox_mem_offset + g_ecx + 0x38);

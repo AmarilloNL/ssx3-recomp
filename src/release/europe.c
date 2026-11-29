@@ -1,0 +1,20 @@
+/* SSX 3 (Europe) (En,Fr,De,Es), original Xbox: default.xbe SHA-1 1ad088aae763854a54a3f61dc53b13b972debdd1
+ * (version 2, built 2003-09-19 19:24 UTC from d:\ssx\code\xbox_eu).
+ *
+ * The recompiler reads this file's sub_XXXXXXXX names (scripts/regen.py --exclude-manual): keep each
+ * definition on one line, as below. What the hooks do: src/recomp_manual.c. */
+#include "../ssx3_release.h"
+
+const char ssx3_release_name[] = "SSX 3 (Europe)";
+const uint32_t ssx3_entry_va = 0x00181AD2u;
+const uint32_t ssx3_d3d_device = 0x0024B0D8u;
+
+/* D3D BlockOnTime */
+extern void sub_00234BE0_gen(void);
+void sub_00234BE0(void) { ssx3_block_on_time(); sub_00234BE0_gen(); }
+
+/* the movie player's present (called by sub_001717B0) */
+void sub_00171410_enter(void) { ssx3_movie_present(); }
+
+/* the half-rate getter (sub_000CC8F0 sets the flag) */
+void sub_000A62F0_enter(void) { ssx3_half_rate(); }

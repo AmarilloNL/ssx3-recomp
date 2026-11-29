@@ -33,6 +33,7 @@ foreach ($dir in "$sys\WindowsPowerShell\v1.0", "$sys\Wbem", $sys) {
 # SHA-1 of default.xbe -> name.
 $Supported = @{
     '1ad088aae763854a54a3f61dc53b13b972debdd1' = 'SSX 3 (Europe) (En,Fr,De,Es), original Xbox'
+    'f077e2884e4d72a7d1e06bcfe6075aebfe6e63ab' = 'SSX 3 (USA), original Xbox'
 }
 # The build package (no game code): xboxrecomp v0.18.0 with patches\xboxrecomp-v0.18.0-ssx3.patch,
 # SDL3 3.4.20 for Visual C++, and the Vulkan SDK 1.4.363's headers, vulkan-1.lib and glslang.
@@ -61,7 +62,7 @@ function Get-Sha1([string]$path) { (Get-FileHash -Algorithm SHA1 -LiteralPath $p
 Write-Host ""
 Write-Host "  SSX 3 - native PC port builder" -ForegroundColor Cyan
 Write-Host "  ------------------------------"
-Write-Host "  You need your OWN legally obtained original Xbox copy of SSX 3 (Europe), dumped to an ISO."
+Write-Host "  You need your OWN legally obtained original Xbox copy of SSX 3 (Europe or USA), dumped to an ISO."
 Write-Host "  This builder does not download any game code or data."
 Write-Host "  It needs about 15 GB of free space (the build tools, which other software can share, and a"
 Write-Host "  copy of the disc's files), an internet connection, and 10-30 minutes the first time."

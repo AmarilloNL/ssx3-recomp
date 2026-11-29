@@ -1,0 +1,42 @@
+[
+ {
+  "start": "0x0017AC30",
+  "observed": true,
+  "note": "Europe 0x0017ACE0 (scripts/port-addresses.py): PsCreateSystemThreadEx StartContext1 observed at runtime; decodes as a function body."
+ },
+ {
+  "start": "0x001819AE",
+  "observed": true,
+  "note": "Europe 0x00181A5E (scripts/port-addresses.py): PsCreateSystemThreadEx StartContext1 observed at runtime; decodes as a function body."
+ },
+ {
+  "start": "0x001921D0",
+  "observed": true,
+  "note": "Europe 0x00192280 (scripts/port-addresses.py): PsCreateSystemThreadEx StartContext1 observed at runtime; decodes as a function body."
+ },
+ {
+  "start": "0x002061E0",
+  "observed": true,
+  "note": "Europe 0x001AE3B0 (scripts/port-addresses.py): PsCreateSystemThreadEx StartContext1 observed at runtime; decodes as a function body."
+ },
+ {
+  "start": "0x0021C785",
+  "observed": true,
+  "note": "Europe 0x0021C1B5 (scripts/port-addresses.py): PsCreateSystemThreadEx StartContext1 observed at runtime; decodes as a function body."
+ },
+ {
+  "start": "0x00274580",
+  "observed": true,
+  "note": "Europe 0x00279960 (scripts/port-addresses.py): indirect-call target observed at runtime; decodes as a function body."
+ },
+ {
+  "start": "0x00217D91",
+  "observed": true,
+  "note": "Europe 0x002177C1 (scripts/port-addresses.py): indirect-call target observed at runtime; decodes as a function body."
+ },
+ {
+  "start": "0x00274D8F",
+  "observed": true,
+  "note": "Europe 0x0027A16F (scripts/port-addresses.py): indirect-call target observed at runtime; decodes as a function body."
+ }
+]

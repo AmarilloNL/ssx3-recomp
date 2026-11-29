@@ -19,6 +19,7 @@ $root = Split-Path $PSScriptRoot
 # The releases this port is built for: SHA-1 of default.xbe -> name.
 $supported = @{
     '1ad088aae763854a54a3f61dc53b13b972debdd1' = 'SSX 3 (Europe) (En,Fr,De,Es), original Xbox'
+    'f077e2884e4d72a7d1e06bcfe6075aebfe6e63ab' = 'SSX 3 (USA), original Xbox'
 }
 
 function Get-Sha1([string]$path) {
