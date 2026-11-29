@@ -1585,6 +1585,21 @@ class InstallerForm : Form {
     worker.Start();
   }
 
+  static IntPtr buildJob;
+  static Process buildMain;
+  [DllImport("kernel32.dll")] static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+  [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+  [DllImport("kernel32.dll")] static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+
+  // Ends the build: the whole job, or PowerShell alone where the job couldn't be made.
+  internal static void StopTree() {
+    try {
+      if (buildJob != IntPtr.Zero) TerminateJobObject(buildJob, 1);
+      else if (buildMain != null && !buildMain.HasExited) buildMain.Kill();
+    } catch (Exception) { }
+  }
+
   // Unpacks the source this exe carries into <folder>\source and runs its builder
   // (scripts\build-ssx3.ps1), each output line to onLine; started gets the builder's process (to stop
   // it). Returns the builder's exit code. The port itself is never downloaded here; the builder
@@ -1621,6 +1636,10 @@ class InstallerForm : Form {
     process.OutputDataReceived += delegate(object s, DataReceivedEventArgs a) { onLine(a.Data); };
     process.ErrorDataReceived += delegate(object s, DataReceivedEventArgs a) { onLine(a.Data); };
     process.Start();
+    // The build runs in a job object, so a cancel ends PowerShell and every cmake/ninja/clang it started.
+    buildJob = CreateJobObject(IntPtr.Zero, null);
+    if (buildJob != IntPtr.Zero && !AssignProcessToJobObject(buildJob, process.Handle)) { CloseHandle(buildJob); buildJob = IntPtr.Zero; }
+    buildMain = process;
     if (started != null) started(process);
     process.BeginOutputReadLine();
     process.BeginErrorReadLine();
@@ -1749,11 +1768,7 @@ class InstallerForm : Form {
 
   void StopBuild() {
     cancelled = true;
-    try {
-      if (buildProcess != null && !buildProcess.HasExited)  // also stops cmake/ninja/clang children
-        Process.Start(new ProcessStartInfo("taskkill", "/T /F /PID " + buildProcess.Id) {
-          CreateNoWindow = true, UseShellExecute = false }).WaitForExit();
-    } catch (Exception) { }
+    StopTree();
   }
 
   void ShowLog(bool show) {

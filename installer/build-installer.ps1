@@ -23,7 +23,10 @@ if (-not $PackageOnly) {
     Set-Content $id $sha -Encoding ascii -NoNewline
 
     $icon = if (Test-Path "$here\ssx3.ico") { "/win32icon:$here\ssx3.ico" } else { $null }
-    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', "/out:$here\ssx3-recomp.exe",
+    # x64 (the game is x64 only), its own manifest and a strong name: plain AnyCPU builds without them
+    # are what antivirus machine-learning flags most (tested on VirusTotal).
+    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', '/platform:x64', "/out:$here\ssx3-recomp.exe",
+                 "/win32manifest:$here\app.manifest", "/keyfile:$here\setup.snk",
                  '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.IO.Compression.dll',
                  '/r:System.IO.Compression.FileSystem.dll', "/resource:$zip,source.zip", "/resource:$id,source-id.txt",
                  # The settings menu's font, hinted for sharp small text (third_party\fonts\README.md;
