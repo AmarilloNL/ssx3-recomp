@@ -682,12 +682,18 @@ int OverlayEvent(const void *ev) {
 }
 
 void OverlayDraw(void *cmd, void *view, uint32_t width, uint32_t height) {
-    // A movie frame since the last flip: the next one shows 4:3 (pillarboxed at
-    // 16:9); gameplay and menus are 16:9 frames (the renderer's mark).
+    // A movie frame in the last 8 flips: the next one shows 4:3 (pillarboxed at
+    // 16:9); gameplay and menus are 16:9 frames (the renderer's mark). Movies run
+    // at 25 fps and the game flips at 60, so not every flip brings a movie frame:
+    // without the hold the picture switched between 4:3 and 16:9 several times a
+    // second (glitches; at a high render scale with MSAA the renderer rebuilt its
+    // targets at every switch).
     static long movie_seen;
+    static int flips_since_movie = 1000;
     long movies = g_ssx3_movie_frames;
-    xbox_SetPresentWide(movies == movie_seen ? 1 : 0);
+    flips_since_movie = movies != movie_seen ? 0 : flips_since_movie + (flips_since_movie < 1000);
     movie_seen = movies;
+    xbox_SetPresentWide(flips_since_movie > 8 ? 1 : 0);
     if (!g_ready) return;
     SaveWindowRect();
     PollChord();
