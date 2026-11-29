@@ -29,9 +29,9 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("SSX 3 PC Port")]
 [assembly: AssemblyCompany("AmarilloNL")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 AmarilloNL, MIT License")]
-[assembly: AssemblyVersion("0.2.2.0")]
-[assembly: AssemblyFileVersion("0.2.2.0")]
-[assembly: AssemblyInformationalVersion("0.2.2")]
+[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyFileVersion("0.3.0.0")]
+[assembly: AssemblyInformationalVersion("0.3.0")]
 
 // Windows shell link (.lnk) interfaces, for the desktop shortcut.
 [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink { }
@@ -1247,7 +1247,7 @@ class InstallerForm : Form {
     var card = new Card {
       Title = "You need your own copy of the game",
       Body = "This installer contains no game code, graphics, music or other EA content, and downloads none. " +
-             "You need SSX 3 (Europe) for the original Xbox, dumped to an ISO from your own disc.",
+             "You need SSX 3 (Europe or USA) for the original Xbox, dumped to an ISO from your own disc.",
       Tone = Th.Warn };
     card.Bounds = new Rectangle(x, Th.D(254), w, card.FitHeight(w));
     p.Controls.Add(card);
@@ -1514,7 +1514,7 @@ class InstallerForm : Form {
   void UpdateHints() {
     string iso = isoField.Box.Text.Trim();
     if (iso.Length == 0) {
-      SetHint(isoHint, "SSX 3 (Europe) for the original Xbox: the disc image, or default.xbe in the extracted disc's folder.",
+      SetHint(isoHint, "SSX 3 (Europe or USA) for the original Xbox: the disc image, or default.xbe in the extracted disc's folder.",
               Th.Faint);
     } else if (Install.IsLoneXbe(iso)) {
       SetHint(isoHint, "Only default.xbe is in that folder: pick default.xbe in your whole extracted disc " +

@@ -6,11 +6,12 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your copy of SSX 3 for the original Xbox, from your own disc (the Europe release, English, French, German and Spanish): its disc image (.iso), or the extracted disc's folder with default.xbe. Its files are copied into the game's folder when it is set up.",
+      "label": "Your copy of SSX 3 for the original Xbox, from your own disc (the Europe or the USA release): its disc image (.iso), or the extracted disc's folder with default.xbe. Its files are copied into the game's folder when it is set up.",
       "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }],
       "check": { "file": "default.xbe", "xdvdfs": "default.xbe" },
       "dumps": [
-        { "name": "Europe (En,Fr,De,Es)", "size": 7825162240, "crc32": "29a8d202" }
+        { "name": "Europe (En,Fr,De,Es)", "size": 7825162240, "crc32": "29a8d202" },
+        { "name": "USA", "size": 7825162240, "crc32": "a02eccda" }
       ]
     }
   ],
@@ -55,7 +56,7 @@
   },
   "exit_codes": {
     "10": "SSX 3 didn't find your copy of the game. Pick it again on the game's page.",
-    "11": "This copy of SSX 3 isn't one the port supports yet (it needs SSX 3 (Europe) for the original Xbox), or it is incomplete.",
+    "11": "This copy of SSX 3 isn't one the port supports yet (it needs SSX 3 (Europe) or SSX 3 (USA) for the original Xbox), or it is incomplete.",
     "12": "Your copy of SSX 3 couldn't be read. Check it is a complete original Xbox disc image and set it up again.",
     "30": "A build tool couldn't be installed. Windows may have asked for permission: allow it, or install the tool yourself, then set SSX 3 up again.",
     "31": "The Visual Studio C++ build tools are incomplete. Open the Visual Studio Installer, choose Modify, and tick the MSVC C++ build tools and a Windows SDK.",

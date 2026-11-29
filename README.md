@@ -13,7 +13,7 @@
 </div>
 
 > [!WARNING]
-> **Early version (v0.2.2).** The menus, movies and races run at an even 60 fps, but things are
+> **Early version (v0.3.0).** The menus, movies and races run at an even 60 fps, but things are
 > still being fixed. Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
@@ -35,11 +35,14 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🔊 **Sound** | The game's 5.1 mix, down to stereo on both speakers. |
 | ⚙️ **Settings menu** | F1 (or Back + Start) in the game. Every change is saved at once. |
 
-## 💿 Supported disc
+## 💿 Supported discs
 
 | Release | Platform | Disc image checked |
 | --- | --- | --- |
 | SSX 3 (Europe) (En,Fr,De,Es) | original Xbox | `default.xbe` SHA-1 `1ad088aae763854a54a3f61dc53b13b972debdd1` |
+| SSX 3 (USA) | original Xbox | `default.xbe` SHA-1 `f077e2884e4d72a7d1e06bcfe6075aebfe6e63ab` |
+
+The setup recognises which one you have: pick your disc image and it builds that release.
 
 ## 📥 Installing
 
@@ -97,7 +100,7 @@ Both stay in the install folder: saves in `source\dist\SSX3\userdata`, settings 
 
 ## ⚠️ Known limits
 
-- Only **SSX 3 (Europe) (En,Fr,De,Es)** for the original Xbox is supported so far.
+- Only **SSX 3 (Europe) (En,Fr,De,Es)** and **SSX 3 (USA)** for the original Xbox are supported so far.
 - **60 fps only:** SSX 3 runs its game at 60 steps a second, so a higher frame rate would make the whole game faster.
 - Split screen at 60 fps hasn't been tested with two controllers yet.
 - Very rarely, a race stays on **Loading...** (cause not found yet). Restarting the game helps.
@@ -114,7 +117,8 @@ scripts\prepare.ps1 -Iso "<your SSX 3 disc image>.iso" -Out "<folder>"
 ```
 
 copies the disc's files to `<folder>\game`, checks the release, recompiles it and puts
-`ssx3.exe` next to them.
+`ssx3.exe` next to them. What differs between the releases (where the port's hooks are in each
+`default.xbe`) is in `src/release/`; `scripts/port-addresses.py` finds one release's addresses in another.
 
 ## 🔏 Code signing policy
 
