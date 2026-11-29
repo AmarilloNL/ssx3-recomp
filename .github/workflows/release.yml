@@ -1,0 +1,70 @@
+# Builds the release files on GitHub's own Windows machines, from the tagged source: ssx3-recomp.exe
+# (the setup, installer\build-installer.ps1) and the RecompLauncher zip. Once the project is set up
+# with SignPath (free code signing for open-source projects, see "Code signing policy" in README.md),
+# the setup is signed here too: set the repository variables SIGNPATH_ORGANIZATION_ID,
+# SIGNPATH_PROJECT_SLUG and SIGNPATH_POLICY_SLUG and the secret SIGNPATH_API_TOKEN.
+# A tag (v1.2.3) makes a draft release with the files; it is published by hand.
+name: Release build
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the setup
+        shell: powershell
+        run: installer\build-installer.ps1
+
+      - name: Keep the unsigned setup
+        id: unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: ssx3-recomp-unsigned
+          path: installer/ssx3-recomp.exe
+
+      - name: Sign the setup (SignPath)
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Zip the signed setup
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: powershell
+        run: |
+          Copy-Item signed\ssx3-recomp.exe installer\ssx3-recomp.exe -Force
+          installer\build-installer.ps1 -PackageOnly
+
+      - name: Keep the release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: ssx3-recomp-release
+          path: |
+            installer/ssx3-recomp.exe
+            installer/ssx3-recomp-v*-Windows-x64.zip
+
+      - name: Draft the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" \
+            --notes "Built by the Release build workflow from $GITHUB_REF_NAME ($GITHUB_SHA)." \
+            installer/ssx3-recomp.exe installer/ssx3-recomp-v*-Windows-x64.zip

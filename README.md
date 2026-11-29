@@ -87,6 +87,14 @@ Press **F1** (or **Back + Start** on a controller) in the game.
 Both stay in the install folder: saves in `source\dist\SSX3\userdata`, settings in
 `source\dist\SSX3\ssx3.toml`.
 
+## 🗑️ Uninstalling
+
+| Step | |
+| --- | --- |
+| 1 | To keep your saves, copy `source\dist\SSX3\userdata` somewhere else first. |
+| 2 | Delete the SSX 3 folder (the one with `ssx3-recomp.exe`) and the `SSX 3` shortcut on your desktop. Nothing else of the port is on your PC. |
+| 3 | Optional: the build tools the setup installed stay, since other programs can use them too. Remove them in **Settings → Apps → Installed apps** (Visual Studio Build Tools 2022, LLVM, CMake, Python 3.13), and Ninja with `winget uninstall Ninja-build.Ninja`. |
+
 ## ⚠️ Known limits
 
 - Only **SSX 3 (Europe) (En,Fr,De,Es)** for the original Xbox is supported so far.
@@ -107,6 +115,26 @@ scripts\prepare.ps1 -Iso "<your SSX 3 disc image>.iso" -Out "<folder>"
 
 copies the disc's files to `<folder>\game`, checks the release, recompiles it and puts
 `ssx3.exe` next to them.
+
+## 🔏 Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org). *(Applied for: releases are signed once the project is
+approved.)*
+
+| Role | Who |
+| --- | --- |
+| Committers and reviewers | [AmarilloNL](https://github.com/AmarilloNL) |
+| Approvers | [AmarilloNL](https://github.com/AmarilloNL) |
+
+The setup is built from this repository's source by the [Release build](.github/workflows/release.yml)
+workflow on GitHub's own machines, and every release is approved by hand before it is signed.
+
+**Privacy policy:** this program will not transfer any information to other networked systems
+unless specifically requested by the user or the person installing or operating it. Installing
+downloads the build tools from their publishers (Visual Studio Build Tools, LLVM, CMake, Ninja,
+Python, and a Python package from PyPI) and the build package from this project's GitHub releases;
+**Check for updates** asks GitHub for the latest release. The game itself doesn't go online.
 
 ## 📄 License
 
