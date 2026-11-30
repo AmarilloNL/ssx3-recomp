@@ -34,6 +34,7 @@
 #include <dbghelp.h>
 #include <shlobj.h>   /* SHGetFolderPathW: Documents for the saves */
 #include <stdio.h>
+#include <io.h>     /* _dup2: stdout into the log */
 #include <stdlib.h>
 #include <stdbool.h>
 #include <string.h>
@@ -588,6 +589,25 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         if (slash) {
             *slash = 0;
             SetCurrentDirectoryW(dir);
+        }
+    }
+
+    /* The game's output (and a crash's cause) to logs\ssx3.log next to the exe, the last two runs
+     * kept as ssx3-1.log and ssx3-2.log: RecompLauncher sends the newest .log in logs with a
+     * player's crash report. Not when the output already goes somewhere (2> a file, a console). */
+    {
+        HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+        DWORD type = h && h != INVALID_HANDLE_VALUE ? GetFileType(h) : FILE_TYPE_UNKNOWN;
+        if (type != FILE_TYPE_DISK && type != FILE_TYPE_CHAR) {
+            CreateDirectoryW(L"logs", NULL);
+            MoveFileExW(L"logs\\ssx3-1.log", L"logs\\ssx3-2.log", MOVEFILE_REPLACE_EXISTING);
+            MoveFileExW(L"logs\\ssx3.log", L"logs\\ssx3-1.log", MOVEFILE_REPLACE_EXISTING);
+            if (freopen("logs\\ssx3.log", "w", stderr)) {
+                setvbuf(stderr, NULL, _IONBF, 0);
+                /* stdout into the same file: a valid stream first, then its handle shares the log's */
+                if (freopen("NUL", "w", stdout)) _dup2(_fileno(stderr), _fileno(stdout));
+                setvbuf(stdout, NULL, _IONBF, 0);
+            }
         }
     }
 

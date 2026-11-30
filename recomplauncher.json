@@ -52,7 +52,8 @@
   ],
   "folders": {
     "data": [{ "path": "{install}/source/dist/SSX3/userdata" }],
-    "game": [{ "path": "{install}/source/dist/SSX3" }]
+    "game": [{ "path": "{install}/source/dist/SSX3" }],
+    "logs": [{ "path": "{install}/source/dist/SSX3/logs" }]
   },
   "exit_codes": {
     "10": "SSX 3 didn't find your copy of the game. Pick it again on the game's page.",
