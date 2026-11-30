@@ -10,6 +10,10 @@
 
 <a href="https://recomplauncher.com/game/ssx3-recomp-3"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
+<a href="https://www.youtube.com/watch?v=94upjmjBJ74"><img alt="SSX 3 running natively on PC: watch the video" src="https://img.youtube.com/vi/94upjmjBJ74/maxresdefault.jpg" width="720"></a>
+
+<sub>▶ Watch it running on YouTube: 60 fps, up to 4x resolution, no emulator</sub>
+
 </div>
 
 > [!WARNING]
