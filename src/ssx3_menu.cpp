@@ -164,7 +164,7 @@ Item Pick(const char *label, const char *help, int *value, const Choice (&c)[N],
 
 struct Tab {
     const char *name;
-    Item items[8];
+    Item items[9];
     int count;
 };
 
@@ -215,12 +215,16 @@ const Tab *Tabs(int *n) {
                "Every rider's seven stats at the top, as if bought in the Lodge. Saved with your profile: "
                "they stay after turning this off.",
                &S().cheat_stats, kOffOn),
+          Pick("All gear",
+               "Every rider owns every board and piece of clothing: pick them in Equip Gear. Saved with your "
+               "profile: they stay after turning this off.",
+               &S().cheat_gear, kOffOn),
           Pick("Infinite money", "Every rider has $999,999, topped up as you spend it.", &S().cheat_money, kOffOn),
           Pick("Unlock all",
                "The game's own cheat codes: all secret riders, all peaks, music, trading cards, artwork and "
                "videos. Saved with your profile like any unlock, so they stay after turning this off.",
                &S().cheat_unlock, kOffOn)},
-         8},
+         9},
         {"Keyboard", {}, 0},
     };
     *n = int(std::size(tabs));

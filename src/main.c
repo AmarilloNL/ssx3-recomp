@@ -466,6 +466,22 @@ static DWORD WINAPI cheats_thread(LPVOID param)
                         st[k] = 55;
             }
         }
+        /* All gear: each rider's item list (count at +0x750 of the record, then id u16, flags u8, u8
+         * from +0x754); flag 0x02 is "bought" (a Lodge purchase sets it), held set on every item */
+        if (g_ssx3_settings.cheat_gear && ssx3_money) {
+            int r;
+            for (r = 0; r < 20; r++) {
+                volatile uint8_t *rec = (volatile uint8_t *)((uintptr_t)g_xbox_mem_offset + ssx3_money + 0xF88u * r);
+                uint32_t n = *(volatile uint32_t *)(rec + 0x750), k;
+                if (n > (0xF88u - 0x754u) / 4)
+                    n = (0xF88u - 0x754u) / 4;
+                for (k = 0; k < n; k++) {
+                    volatile uint8_t *it = rec + 0x754 + 4 * k;
+                    if ((it[0] | it[1] << 8) != 0xFFFF && !(it[2] & 2))
+                        it[2] |= 2;
+                }
+            }
+        }
         if (g_ssx3_settings.cheat_money && ssx3_money) {
             int r;
             for (r = 0; r < 20; r++) {              /* 2 players x 10 riders */

@@ -31,6 +31,7 @@ static const struct {
     { "cheat_fast_recovery", &g_ssx3_settings.cheat_fast_recovery, 0, 1 },
     { "cheat_super_ai", &g_ssx3_settings.cheat_super_ai, 0, 1 },
     { "cheat_max_stats", &g_ssx3_settings.cheat_stats, 0, 1 },
+    { "cheat_all_gear", &g_ssx3_settings.cheat_gear, 0, 1 },
     { "cheat_infinite_money", &g_ssx3_settings.cheat_money, 0, 1 },
     { "cheat_unlock_all", &g_ssx3_settings.cheat_unlock, 0, 1 },
     { "controls_ps2", &g_ssx3_settings.controls_ps2, 0, 1 },
