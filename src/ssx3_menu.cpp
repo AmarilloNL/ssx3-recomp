@@ -31,18 +31,6 @@ void xbox_InputKeysClear(void);
 void xbox_SetPresentWide(int wide);
 extern volatile long g_ssx3_movie_frames;   // recomp_manual.c
 
-// The keyboard map (toolkit input/keyboard.h), for the Controls tab.
-typedef struct xbox_key_row {
-    const char *keys;
-    uint8_t vk[2];
-    uint8_t kind;
-    uint16_t target;
-    int8_t sign;
-    const char *guest;
-} xbox_key_row;
-extern const xbox_key_row xbox_key_map[];
-extern const size_t xbox_key_map_count;
-
 // The menu's font, compiled in (CMakeLists.txt, from third_party/fonts).
 extern const unsigned char g_font_nunito_SemiBold[], g_font_nunito_ExtraBold[];
 extern const unsigned int g_font_nunito_SemiBold_size, g_font_nunito_ExtraBold_size;
@@ -383,13 +371,46 @@ void DrawItem(ImDrawList *dl, const Item &it, float x0, float x1, float y, bool 
     }
 }
 
-// The keyboard tab: what each key does, three pairs to a line.
+// The keyboard tab: the toolkit's key map (input/keyboard.c) in three groups, a heading over each,
+// the keys in one column and the controller part they stand for in the next.
+struct KeyLine {
+    const char *keys, *pad;
+};
+struct KeyGroup {
+    const char *title;
+    KeyLine lines[6];
+    int count;
+};
+const KeyGroup kKeyGroups[] = {
+    {"Sticks",
+     {{"W  A  S  D", "Left stick"},
+      {"Keypad 8 4 2 6", "Left stick"},
+      {"I  J  K  L", "Right stick"},
+      {"Shift", "Left stick click"},
+      {"Ctrl", "Right stick click"}},
+     5},
+    {"Buttons",
+     {{"Z", "A"}, {"X", "B"}, {"C", "X"}, {"V", "Y"}, {"Enter", "Start"}, {"Backspace", "Back"}},
+     6},
+    {"Shoulders and d-pad",
+     {{"Q", "White"}, {"E", "Black"}, {"1", "Left trigger"}, {"3", "Right trigger"}, {"Arrow keys", "D-pad"}},
+     5},
+};
+
 void DrawKeys(ImDrawList *dl, float x0, float x1, float y, float s) {
-    const float size = kSmallSize * s, lh = size * 1.55f, col = (x1 - x0) / 3.0f;
-    for (size_t i = 0; i < xbox_key_map_count; ++i) {
-        const float x = x0 + col * float(i % 3), yy = y + lh * float(i / 3);
-        Text(dl, g_font, size, ImVec2(x, yy), kInk, xbox_key_map[i].keys);
-        Text(dl, g_font, size, ImVec2(x + col * 0.42f, yy), kInkDim, xbox_key_map[i].guest);
+    const float size = kSmallSize * s, lh = size * 1.6f;
+    const float at[3] = {0.0f, 0.40f, 0.65f};   // the sticks' lines are the longest
+    for (int g = 0; g < 3; ++g) {
+        const KeyGroup &kg = kKeyGroups[g];
+        const float x = x0 + (x1 - x0) * at[g];
+        float kw = 0.0f;   // the group's widest key: the controller names line up after it
+        for (int i = 0; i < kg.count; ++i) kw = std::max(kw, Measure(g_bold, size, kg.lines[i].keys).x);
+        Text(dl, g_bold, size, ImVec2(x, y), kBar, kg.title);
+        for (int i = 0; i < kg.count; ++i) {
+            const float yy = y + lh * float(i + 1) + 6.0f * s;
+            Text(dl, g_bold, size, ImVec2(x, yy), kInk, kg.lines[i].keys);
+            Text(dl, g_font, size, ImVec2(x + kw + 22.0f * s, yy), kInkDim, kg.lines[i].pad);
+        }
     }
 }
 
