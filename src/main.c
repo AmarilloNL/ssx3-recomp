@@ -455,6 +455,17 @@ static DWORD WINAPI cheats_thread(LPVOID param)
                 *w = m ? (*w & ~m) : 0;
             was[i] = on;
         }
+        /* Max stats: each rider's seven stat levels (bytes 0x11B..0x121 of the record the money
+         * starts, sub_0004E230) at 55, the most the Lodge sells (sub_0004E570 refuses at 55) */
+        if (g_ssx3_settings.cheat_stats && ssx3_money) {
+            int r, k;
+            for (r = 0; r < 20; r++) {
+                volatile uint8_t *st = (volatile uint8_t *)((uintptr_t)g_xbox_mem_offset + ssx3_money + 0xF88u * r + 0x11B);
+                for (k = 0; k < 7; k++)
+                    if (st[k] < 55)
+                        st[k] = 55;
+            }
+        }
         if (g_ssx3_settings.cheat_money && ssx3_money) {
             int r;
             for (r = 0; r < 20; r++) {              /* 2 players x 10 riders */
