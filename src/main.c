@@ -538,8 +538,13 @@ static DWORD WINAPI snap_thread(LPVOID param)
     for (;;) {
         FILE *f;
         Sleep(50);
-        if (g_ssx3_snap_req == done)
-            continue;
+        if (g_ssx3_snap_req == done) {
+            /* or a test script's request: snaps\snap.req (taken, then deleted) */
+            swprintf_s(path, MAX_PATH, L"%s\\snap.req", dir);
+            if (!DeleteFileW(path))
+                continue;
+            g_ssx3_snap_req++;
+        }
         done++;
         swprintf_s(path, MAX_PATH, L"%s\\snap%ld.bin", dir, done);
         if (!_wfopen_s(&f, path, L"wb") && f) {

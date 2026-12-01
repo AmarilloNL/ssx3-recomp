@@ -3573,10 +3573,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..d24f752
+index 0000000..1eebf7d
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8632 @@
+@@ -0,0 +1,8720 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -8949,15 +8949,20 @@ index 0000000..d24f752
 + *   RECOMP_INTERP_TEST=f   draw every frame with its constants blended f of the way back to the frame
 + *                          before (0.5: halfway), to see that pairing and blending hold */
 +#define IDRAW_MAX 4096
-+typedef struct { uint64_t key; float c[192][4]; } IDraw;
++typedef struct { uint64_t key; uint32_t vhash; float c[192][4]; } IDraw;
 +static IDraw *s_idraw[2];
 +static int s_idraw_n[2], s_idraw_cur, s_istat = -1;
 +static float s_itest;
 +static int16_t s_islot[IDRAW_MAX * 2];          /* the frame before's draws by key */
 +static uint8_t s_iused[IDRAW_MAX];
-+static uint64_t s_is_draws, s_is_paired, s_is_moved, s_is_frames, s_is_cut;
++static uint64_t s_is_draws, s_is_paired, s_is_moved, s_is_frames, s_is_cut, s_is_dyn;
 +static uint64_t s_is_change[8];      /* pairs by how much their c0..c31 changed: <1% <2% <5% <10% <20% <35% <60% more */
-+static float s_icut = -1.0f;         /* RECOMP_INTERP_CUT: a pair changed more than this (of its size) is a cut */
++static float s_icut = -1.0f;         /* RECOMP_INTERP_CUT: a pair changed more than this (of its size) jumped */
++/* A camera cut is the frame's, not a draw's: deciding it per draw split objects (a rider mid-jump: some
++ * parts over the line drawn where they are, the rest halfway -- a stretched, ghostly rider). Every pair
++ * is blended; when most of a frame's pairs jumped, that frame has no in-between frame at all. */
++static uint32_t s_fr_pairs, s_fr_jumped;
++static int s_icut_frame;
 +
 +/* How much a pair's transform constants (the title's c0..c31, raw 96..127) changed, of their size. */
 +static float interp_change(const float (*a)[4], const float (*b)[4])
@@ -8997,32 +9002,82 @@ index 0000000..d24f752
 +
 +static uint32_t interp_slot(uint64_t key) { return (uint32_t)(key ^ key >> 29) & (IDRAW_MAX * 2 - 1); }
 +
++/* How far apart two draws' constants are: all 192 registers (the transform and the bones), summed. */
++static float interp_dist(const float (*a)[4], const float (*b)[4])
++{
++    float d = 0.0f;
++    int i, x;
++    for (i = 0; i < 192; i++)
++        for (x = 0; x < 4; x++)
++            d += a[i][x] > b[i][x] ? a[i][x] - b[i][x] : b[i][x] - a[i][x];
++    return d;
++}
++
 +static float interp_change(const float (*a)[4], const float (*b)[4]);
 +
++/* A hash of a draw's positions (attribute 0 of its first 64 vertices). A title that moves a mesh on
++ * the CPU (SSX 3's rider: skinned into new vertices every frame, the constants only the camera)
++ * changes these from frame to frame; static meshes keep them, wherever they are copied to. */
++static uint32_t interp_vhash(const Nv2aRawBatch *b)
++{
++    uint32_t h = 2166136261u, v, k, nv = b->vertex_count < 64 ? b->vertex_count : 64;
++    if (b->attr_direct & 1u) {
++        uint32_t bytes = b->direct[0].size * (b->direct[0].type == 2 ? 4 : b->direct[0].type == 4 || b->direct[0].type == 0 ? 1 : 2);
++        if (!b->direct[0].ptr || bytes > 16)
++            return 0;
++        for (v = 0; v < nv; v++)
++            for (k = 0; k < bytes; k++)
++                h = (h ^ b->direct[0].ptr[(size_t)v * b->direct[0].stride + k]) * 16777619u;
++    } else if (b->attrs) {
++        const uint8_t *q;
++        for (v = 0; v < nv; v++) {
++            q = (const uint8_t *)(b->attrs + (size_t)v * 16 * 4);
++            for (k = 0; k < 16; k++)
++                h = (h ^ q[k]) * 16777619u;
++        }
++    }
++    return h;
++}
++
 +/* The frame before's draw this one pairs with (each pairs once), or NULL. Draws that look alike (the
-+ * same key: two matching limbs, a row of the same tree) pair with the one whose transform is nearest,
-+ * not the first one: the title sorts them by distance, so their order changes from frame to frame,
-+ * and pairing by order blended one part halfway towards another (a ghost of the rider, on and off). */
++ * same key) pair with the nearest one, not the first: the title sorts them by distance, so their order
++ * changes from frame to frame, and pairing by order blended one part halfway towards another. Nearest
++ * is first the transform (the title's c0..c31): the rider is drawn for the camera and again for its
++ * shadow, the same bones under another transform, and the two blended gave a big misplaced rider.
++ * Among those with the nearest transform (a rider's parts share one), the nearest bones. */
 +static const IDraw *interp_pair(uint64_t key, const float (*c)[4])
 +{
 +    const IDraw *prev = s_idraw[s_idraw_cur ^ 1];
 +    uint32_t h;
-+    int best = -1;
-+    float best_ch = 0.0f;
++    int best = -1, n = 0;
++    float best_t = 0.0f, best_d = 0.0f;
 +    for (h = interp_slot(key); s_islot[h] >= 0; h = (h + 1) & (IDRAW_MAX * 2 - 1)) {
 +        int k = s_islot[h];
 +        if (prev[k].key == key && !s_iused[k]) {
-+            float ch = interp_change((const float (*)[4])prev[k].c, c);
-+            if (best < 0 || ch < best_ch) {
++            float t = interp_change((const float (*)[4])prev[k].c, c);
++            n++;
++            if (best < 0 || t < best_t) {
 +                best = k;
-+                best_ch = ch;
-+                if (ch < 1e-4f)
-+                    break;                 /* the same place: none nearer */
++                best_t = t;
 +            }
 +        }
 +    }
 +    if (best < 0)
 +        return NULL;
++    if (n > 1) {                            /* look-alikes: the nearest bones among the nearest transforms */
++        best_d = interp_dist((const float (*)[4])prev[best].c, c);
++        for (h = interp_slot(key); s_islot[h] >= 0; h = (h + 1) & (IDRAW_MAX * 2 - 1)) {
++            int k = s_islot[h];
++            if (k != best && prev[k].key == key && !s_iused[k]
++                && interp_change((const float (*)[4])prev[k].c, c) <= best_t + 0.001f) {
++                float d = interp_dist((const float (*)[4])prev[k].c, c);
++                if (d < best_d) {
++                    best = k;
++                    best_d = d;
++                }
++            }
++        }
++    }
 +    s_iused[best] = 1;
 +    return &prev[best];
 +}
@@ -9043,12 +9098,14 @@ index 0000000..d24f752
 +    IDraw *d;
 +    const IDraw *p;
 +    uint64_t key;
++    uint32_t vh;
 +    memcpy(out, b->vp_consts, VK_CONST_SIZE);
 +    if (mid)
 +        memcpy(mid, b->vp_consts, VK_CONST_SIZE);
 +    if (!interp_on())
 +        return;
 +    key = interp_key(b, n);
++    vh = interp_vhash(b);
 +    p = interp_pair(key, b->vp_consts);
 +    s_is_draws++;
 +    if (p) {
@@ -9066,10 +9123,26 @@ index 0000000..d24f752
 +            }
 +            while (k < 7 && ch >= edge[k]) k++;
 +            s_is_change[k]++;
-+            if (ch <= s_icut)
++            /* new positions (moved on the CPU): this frame's constants, so the mesh stays with
++             * its camera -- blended, this frame's vertices under half the frame before's camera put
++             * the rider out of place and too big */
++            if (p->vhash == vh)
 +                interp_blend(mid, b->vp_consts, (const float (*)[4])p->c, 0.5f);
 +            else
-+                s_is_cut++;
++                s_is_dyn++;
++            {   /* RECOMP_INTERP_LOG=<frame>: every pair of that frame and the next two (test) */
++                static long logf = -2;
++                if (logf == -2) { const char *e = getenv("RECOMP_INTERP_LOG"); logf = e ? atol(e) : -1; }
++                if (logf >= 0 && (long)s_is_frames >= logf && (long)s_is_frames < logf + 3) {
++                    const float (*q)[4] = (const float (*)[4])p->c;
++                    fprintf(stderr, "[ILOG] f%llu key %016llx idx %u vtx %u tex %08x ch %.4f dist %.1f c96 %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f c99w %.3f|%.3f\n",
++                            (unsigned long long)s_is_frames, (unsigned long long)key, n, b->vertex_count, b->tex_va[0], ch,
++                            interp_dist(q, b->vp_consts), b->vp_consts[96][0], b->vp_consts[96][1], b->vp_consts[96][2], b->vp_consts[96][3],
++                            q[96][0], q[96][1], q[96][2], q[96][3], b->vp_consts[99][3], q[99][3]);
++                }
++            }
++            s_fr_pairs++;
++            s_fr_jumped += ch > s_icut;
 +        }
 +        if (s_itest > 0.0f)
 +            interp_blend(out, b->vp_consts, (const float (*)[4])p->c, s_itest);
@@ -9077,6 +9150,7 @@ index 0000000..d24f752
 +    if (s_idraw_n[s_idraw_cur] < IDRAW_MAX) {
 +        d = &s_idraw[s_idraw_cur][s_idraw_n[s_idraw_cur]++];
 +        d->key = key;
++        d->vhash = vh;
 +        memcpy(d->c, b->vp_consts, VK_CONST_SIZE);
 +    }
 +}
@@ -9087,18 +9161,22 @@ index 0000000..d24f752
 +    int k;
 +    if (s_istat <= 0)
 +        return;
++    s_icut_frame = s_fr_pairs && s_fr_jumped * 2 > s_fr_pairs;
++    s_is_cut += s_icut_frame;
++    s_fr_pairs = s_fr_jumped = 0;
 +    if (++s_is_frames % 300 == 0 && s_is_draws && s_istat) {
 +        fprintf(stderr, "[INTERP] last 300 frames: %.1f draws a frame, %.1f%% paired (%.1f%% of pairs moved)%s\n",
 +                (double)s_is_draws / 300.0, 100.0 * (double)s_is_paired / (double)s_is_draws,
 +                s_is_paired ? 100.0 * (double)s_is_moved / (double)s_is_paired : 0.0,
 +                s_itest > 0.0f ? ", drawn blended (RECOMP_INTERP_TEST)" : "");
 +        if (s_interp)
-+            fprintf(stderr, "[INTERP]   pairs by change <1%%:%llu <2%%:%llu <5%%:%llu <10%%:%llu <20%%:%llu <35%%:%llu <60%%:%llu more:%llu; not blended (cut): %llu\n",
++            fprintf(stderr, "[INTERP]   pairs by change <1%%:%llu <2%%:%llu <5%%:%llu <10%%:%llu <20%%:%llu <35%%:%llu <60%%:%llu more:%llu; frames without an in-between one (cut): %llu; CPU-moved (not blended): %llu\n",
 +                    (unsigned long long)s_is_change[0], (unsigned long long)s_is_change[1], (unsigned long long)s_is_change[2],
 +                    (unsigned long long)s_is_change[3], (unsigned long long)s_is_change[4], (unsigned long long)s_is_change[5],
-+                    (unsigned long long)s_is_change[6], (unsigned long long)s_is_change[7], (unsigned long long)s_is_cut);
++                    (unsigned long long)s_is_change[6], (unsigned long long)s_is_change[7], (unsigned long long)s_is_cut,
++                    (unsigned long long)s_is_dyn);
 +        memset(s_is_change, 0, sizeof s_is_change);
-+        s_is_draws = s_is_paired = s_is_moved = s_is_cut = 0;
++        s_is_draws = s_is_paired = s_is_moved = s_is_cut = s_is_dyn = 0;
 +    }
 +    /* this frame's draws become the frame before's */
 +    s_idraw_cur ^= 1;
@@ -9718,7 +9796,9 @@ index 0000000..d24f752
 +    VkMemoryRequirements rq;
 +    VkBufferImageCopy rg;
 +    void *ptr;
++    static int mid = -1, layer0;         /* RECOMP_INTERP_SHOT: 1 the in-between frame, 2 both */
 +
++    if (mid < 0) { const char *e = getenv("RECOMP_INTERP_SHOT"); mid = e ? atoi(e) : 0; }
 +    bci.size = (VkDeviceSize)s->pw * s->ph * 4;
 +    bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 +    if (vkCreateBuffer(s_dev, &bci, NULL, &buf) != VK_SUCCESS)
@@ -9732,12 +9812,10 @@ index 0000000..d24f752
 +    memset(&rg, 0, sizeof rg);
 +    rg.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 +    rg.imageSubresource.layerCount = 1;
-+    {   /* RECOMP_INTERP_SHOT=1 (test): a two-layer surface's in-between frame (layer 1) instead */
-+        static int mid = -1;
-+        if (mid < 0) { const char *e = getenv("RECOMP_INTERP_SHOT"); mid = e && *e == '1'; }
-+        if (mid && s->layers == 2)
-+            rg.imageSubresource.baseArrayLayer = 1;
-+    }
++    /* RECOMP_INTERP_SHOT=1 (test): a two-layer surface's in-between frame (layer 1) instead; =2: that,
++     * then the frame itself as <path>-real.bmp, the same moment */
++    if (mid && s->layers == 2 && !layer0)
++        rg.imageSubresource.baseArrayLayer = 1;
 +    rg.imageExtent.width = s->pw;
 +    rg.imageExtent.height = s->ph;
 +    rg.imageExtent.depth = 1;
@@ -9760,6 +9838,14 @@ index 0000000..d24f752
 +    }
 +    vkDestroyBuffer(s_dev, buf, NULL);
 +    vkFreeMemory(s_dev, mem, NULL);
++    if (mid == 2 && s->layers == 2 && !layer0) {
++        char rp[300];
++        const char *dot = strrchr(path, '.');
++        snprintf(rp, sizeof rp, "%.*s-real%s", dot ? (int)(dot - path) : (int)strlen(path), path, dot ? dot : "");
++        layer0 = 1;
++        dump_surface(s, rp);
++        layer0 = 0;
++    }
 +}
 +
 +/* ── Present pass (FXAA) ──────────────────────────────────────────────
@@ -11210,6 +11296,8 @@ index 0000000..d24f752
 +        return 0;
 +    if (s_overlay && s_overlay->active && s_overlay->active())
 +        return 0;                          /* a menu over the game: drawn on the game's frames only */
++    if (s_icut_frame)
++        return 0;                          /* a camera cut: two unrelated views, nothing between them */
 +    /* a display under 100 Hz shows no more frames than the game makes; with vsync two presents a
 +     * frame would halve the game (RECOMP_INTERP_ANY_HZ=1: present it anyway, test) */
 +    {
