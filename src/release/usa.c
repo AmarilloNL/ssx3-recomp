@@ -24,3 +24,10 @@ void sub_000A62B0_enter(void) { ssx3_half_rate(); }
 
 /* the rule flags (Europe 0x00367FB4; read by sub_00011B80, the same code) */
 const uint32_t ssx3_rule_flags = 0x00339254u;
+
+/* money (Europe 0x003474B4, read by sub_0004DFB0); the cheat code check (Europe 0x0008E270); its
+ * managers' pointer (Europe 0x00363DF0, made by sub_0004BD20) */
+const uint32_t ssx3_money = 0x00318754u;
+extern void sub_0008E210(void);
+void (*const ssx3_cheat_check)(void) = sub_0008E210;
+const uint32_t ssx3_managers = 0x00335090u;

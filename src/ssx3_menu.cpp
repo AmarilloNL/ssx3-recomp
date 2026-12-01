@@ -214,8 +214,13 @@ const Tab *Tabs(int *n) {
         {"Cheats",
          {Pick("Unlimited boost",
                "The boost never runs out: the game's own My Rules option, on in every event.",
-               &S().cheat_boost, kOffOn)},
-         1},
+               &S().cheat_boost, kOffOn),
+          Pick("Infinite money", "Every rider has $999,999, topped up as you spend it.", &S().cheat_money, kOffOn),
+          Pick("Unlock all",
+               "The game's own cheat codes: all secret riders, all peaks, music, trading cards, artwork and "
+               "videos. Saved with your profile like any unlock, so they stay after turning this off.",
+               &S().cheat_unlock, kOffOn)},
+         3},
         {"Keyboard", {}, 0},
     };
     *n = int(std::size(tabs));

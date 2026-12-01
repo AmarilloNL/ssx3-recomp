@@ -22,4 +22,13 @@ void ssx3_half_rate(void);               /* the game's half-rate getter, at its 
  * My Rules' "Unlimited boost". */
 extern const uint32_t ssx3_rule_flags;
 
+/* Infinite money: each rider's money, a dword in the riders' records (0xF88 bytes each, 10 riders a
+ * player, 2 players). Unlock all: the game's own cheat code check (the Options cheat screen's; cdecl,
+ * (const char *code), al = 1 when it took one), and the pointer it makes its unlock managers behind
+ * (0 until the game made them). */
+extern const uint32_t ssx3_money;
+extern void (*const ssx3_cheat_check)(void);
+extern const uint32_t ssx3_managers;
+void ssx3_cheats_tick(void);             /* on the game's thread (BlockOnTime): runs Unlock all */
+
 #endif

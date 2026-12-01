@@ -48,7 +48,7 @@ typedef void (*recomp_func_t)(void);
 
 /* ── Register state (defined in xbox_memory_layout.c) ──────── */
 
-extern uint32_t g_eax;
+extern __declspec(thread) uint32_t g_eax;
 extern ptrdiff_t g_xbox_mem_offset;
 
 /* ── Manual function overrides ─────────────────────────────── */
@@ -216,6 +216,7 @@ void recomp_unimpl(const char *text, uint32_t va)
  * its progress to. */
 
 extern void nv2a_pb_set_semaphore_target(uint32_t guest_va);
+extern __declspec(thread) uint32_t g_esp;
 
 /* Point the pushbuffer executor's BACK_END_WRITE_SEMAPHORE_RELEASE writes at
  * the word D3D reads GPU progress from. Re-checked on every call because D3D
@@ -240,7 +241,59 @@ volatile uint32_t g_ssx3_last_fence;    /* read by the hang sampler in main.c */
 void ssx3_block_on_time(void)
 {
     ssx3_sync_gpu_semaphore();
+    ssx3_cheats_tick();
     g_ssx3_last_fence = SSX3_MEM32(g_esp + 4);  /* [esp] = return address */
+}
+
+/* Unlock all (F1 > Cheats): the game's own cheat codes, put through its own check, so every unlock
+ * is the one the game makes for that code (and is saved with the profile as usual). On the game's
+ * thread, between its calls (BlockOnTime's entry: no register carries anything in), every 5 s while
+ * the option is on: a loaded save brings its own unlocks back, and the next run unlocks them again.
+ * Each string below is one the check accepts: the 16 secret riders, all peaks, then music, the
+ * trading cards, artwork, videos and the two other lists. The game's two event-completing codes are
+ * left out (they would finish career events). */
+#include <time.h>
+#include "ssx3_settings.h"
+
+static const char *const kSsx3Codes[] = {
+    "zenmaster", "worm", "bronco", "zenhne", "slicksuit", "brokenleg", "a0bnhe", "windmilldunk",
+    "milkemdaisy", "wheresyourtail", "tankengine", "boneyardreject", "9xlklen", "9wglnie", "8diepin",
+    "greatwhitenorth", "biggerthank7", "djsuperstar", "24onomc", "gotitgotitneedit", "naturalconcept",
+    "nhpfid", "myeyesaredim",
+};
+
+void ssx3_cheats_tick(void)
+{
+    static time_t last;
+    static int said;
+    time_t now;
+    uint32_t sp;
+    size_t i, took = 0;
+
+    /* the byte after the pointer: 1 once the managers are all made (the game draws loading
+     * screens, so BlockOnTime runs, while it makes them) */
+    if (!g_ssx3_settings.cheat_unlock || !SSX3_MEM32(ssx3_managers) || (SSX3_MEM32(ssx3_managers + 4) & 0xFFu) != 1)
+        return;
+    now = time(NULL);
+    if (now - last < 5)
+        return;
+    last = now;
+    sp = g_esp;
+    for (i = 0; i < sizeof kSsx3Codes / sizeof kSsx3Codes[0]; i++) {
+        uint32_t str = (sp - 0x100u) & ~3u;       /* below the live stack: free */
+        memcpy((void *)((uintptr_t)g_xbox_mem_offset + str), kSsx3Codes[i], strlen(kSsx3Codes[i]) + 1);
+        g_esp = str - 4;
+        SSX3_MEM32(g_esp) = str;                  /* the argument */
+        g_esp -= 4;
+        SSX3_MEM32(g_esp) = 0;                    /* the return address (never used) */
+        ssx3_cheat_check();
+        g_esp = sp;
+        took += (g_eax & 0xFFu) == 1;
+    }
+    if (!said) {
+        said = 1;
+        fprintf(stderr, "[CHEAT] Unlock all: the game took %u of %u codes\n", (unsigned)took, (unsigned)i);
+    }
 }
 
 /* The movie player's present (sub_00171410: the intro and other .mad movies,

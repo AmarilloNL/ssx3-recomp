@@ -437,6 +437,14 @@ static DWORD WINAPI cheats_thread(LPVOID param)
                 *rules &= ~1u;
             boost_was = boost;
         }
+        if (g_ssx3_settings.cheat_money && ssx3_money) {
+            int r;
+            for (r = 0; r < 20; r++) {              /* 2 players x 10 riders */
+                volatile uint32_t *m = (volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + ssx3_money + 0xF88u * r);
+                if (*m < 999999u)
+                    *m = 999999u;
+            }
+        }
     }
     return 0;
 }
