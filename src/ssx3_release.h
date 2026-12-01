@@ -30,5 +30,7 @@ extern const uint32_t ssx3_money;
 extern void (*const ssx3_cheat_check)(void);
 extern const uint32_t ssx3_managers;
 void ssx3_cheats_tick(void);             /* on the game's thread (BlockOnTime): runs Unlock all */
+void ssx3_rider_rules(void);             /* the race start's rules for a player's rider, at its entry */
+extern volatile uint32_t g_ssx3_rider1, g_ssx3_rider1_vt;   /* player 1's rider, its vtable then */
 
 #endif

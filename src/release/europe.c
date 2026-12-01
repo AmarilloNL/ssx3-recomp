@@ -27,4 +27,7 @@ const uint32_t ssx3_rule_flags = 0x00367FB4u;
 const uint32_t ssx3_money = 0x003474B4u;
 extern void sub_0008E270(void);
 void (*const ssx3_cheat_check)(void) = sub_0008E270;
+/* the race start's rules for one player's rider (rider, player), called by sub_000139C0 */
+void sub_00013370_enter(void) { ssx3_rider_rules(); }
+
 const uint32_t ssx3_managers = 0x00363DF0u;

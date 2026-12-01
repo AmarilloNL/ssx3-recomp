@@ -164,7 +164,7 @@ Item Pick(const char *label, const char *help, int *value, const Choice (&c)[N],
 
 struct Tab {
     const char *name;
-    Item items[9];
+    Item items[11];
     int count;
 };
 
@@ -211,6 +211,10 @@ const Tab *Tabs(int *n) {
           Pick("Fast recovery", "You get back up quicker after a fall.", &S().cheat_fast_recovery, kOffOn),
           Pick("Super AI", "Not a help: the other riders race at the game's hardest level.", &S().cheat_super_ai,
                kOffOn),
+          Pick("Max uber", "UBER filled from the start: the next level of ubertricks is always open.",
+               &S().cheat_uber, kOffOn),
+          Pick("Max super uber", "SUPER filled and kept full: the extra boost never runs out.",
+               &S().cheat_super_uber, kOffOn),
           Pick("Max stats",
                "Every rider's seven stats at the top, as if bought in the Lodge. Saved with your profile: "
                "they stay after turning this off.",
@@ -224,7 +228,7 @@ const Tab *Tabs(int *n) {
                "The game's own cheat codes: all secret riders, all peaks, music, trading cards, artwork and "
                "videos. Saved with your profile like any unlock, so they stay after turning this off.",
                &S().cheat_unlock, kOffOn)},
-         9},
+         11},
         {"Keyboard", {}, 0},
     };
     *n = int(std::size(tabs));

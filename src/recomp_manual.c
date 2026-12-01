@@ -296,6 +296,20 @@ void ssx3_cheats_tick(void)
     }
 }
 
+/* Player 1's rider, for Max uber / Max super uber (main.c): the race start hands each player's rider
+ * to its rules (sub_00013370(rider, player)); the rider's first word (its vtable) is kept too, so a
+ * rider freed after the event is not written to. */
+volatile uint32_t g_ssx3_rider1, g_ssx3_rider1_vt;
+
+void ssx3_rider_rules(void)
+{
+    uint32_t rider = SSX3_MEM32(g_esp + 4), player = SSX3_MEM32(g_esp + 8);   /* [esp] = return address */
+    if (player == 0 && rider) {
+        g_ssx3_rider1_vt = SSX3_MEM32(rider);
+        g_ssx3_rider1 = rider;
+    }
+}
+
 /* The movie player's present (sub_00171410: the intro and other .mad movies,
  * once per shown frame). Counted so the widescreen option shows those frames
  * 4:3, pillarboxed, instead of stretched (ssx3_menu.cpp, per flip). */

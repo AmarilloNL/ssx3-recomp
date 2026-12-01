@@ -482,6 +482,32 @@ static DWORD WINAPI cheats_thread(LPVOID param)
                 }
             }
         }
+        /* Max uber / Max super uber: player 1's rider's uber meter (its part at +0x28, a virtual base:
+         * rider + [[rider+0x28]+4] + 0x28). +0x360 counts the uber tricks done, to 10 (sub_0002F0B0);
+         * at 5 the next level of ubertricks is open, at 10 the SUPER boost runs while the timer at
+         * +0x35C (seconds) lasts, then drops back to 5 (sub_00021860). Held there, the timer kept up. */
+        if ((g_ssx3_settings.cheat_uber || g_ssx3_settings.cheat_super_uber) && g_ssx3_rider1) {
+            uint32_t rider = g_ssx3_rider1;
+            volatile uint32_t *rv = (volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + rider);
+            if (rv[0] == g_ssx3_rider1_vt && rv[0x28 / 4] && rv[0x28 / 4] < 0x08000000u) {
+                uint32_t vb = *(volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + rv[0x28 / 4] + 4);
+                uint8_t *m = (uint8_t *)((uintptr_t)g_xbox_mem_offset + rider + 0x28 + vb);
+                volatile uint32_t *count = (volatile uint32_t *)(m + 0x360);
+                volatile float *timer = (volatile float *)(m + 0x35C);
+                if (vb < 0x2000) {
+                    if (g_ssx3_settings.cheat_super_uber) {
+                        *count = 10;
+                        if (*timer < 60.0f)
+                            *timer = 60.0f;
+                    } else {
+                        if (*count < 5)
+                            *count = 5;
+                        if (*count < 10 && *timer < 20.0f)
+                            *timer = 20.0f;
+                    }
+                }
+            }
+        }
         if (g_ssx3_settings.cheat_money && ssx3_money) {
             int r;
             for (r = 0; r < 20; r++) {              /* 2 players x 10 riders */
