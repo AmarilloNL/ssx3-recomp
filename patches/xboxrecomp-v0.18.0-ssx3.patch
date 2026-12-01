@@ -2706,10 +2706,10 @@ index 0000000..c185a12
 +#endif
 diff --git a/src/nv2a_gl/gl_vsh.c b/src/nv2a_gl/gl_vsh.c
 new file mode 100644
-index 0000000..1327756
+index 0000000..e57a183
 --- /dev/null
 +++ b/src/nv2a_gl/gl_vsh.c
-@@ -0,0 +1,504 @@
+@@ -0,0 +1,513 @@
 +/*
 + * gl_vsh.c -- NV2A vertex microcode to GLSL.
 + *
@@ -3072,20 +3072,27 @@ index 0000000..1327756
 +
 +int nv2a_shader_vk;
 +int nv2a_shader_depth_clamp;
++/* Set before the first shader (nv2a_vk, frame interpolation): vertex programs read their constants at
++ * nv2a_ib + gl_ViewIndex * 8 * 192 -- view 1 draws the frame between this one and the one before. */
++int nv2a_shader_multiview;
 +
 +const char *nv2a_gl_vsh_prelude(void)
 +{
 +    if (nv2a_shader_vk) {
 +        static char *pre[2];
++        static const char ver[] = "#version 450\n", mv[] = "#extension GL_EXT_multiview : require\n";
 +        int dc = nv2a_shader_depth_clamp != 0;
 +        if (!pre[dc]) {
 +            const char *clip = dc ? s_vk_clip_free : s_vk_clip_clamp;
-+            size_t a = sizeof s_vk_prelude - 1, c = strlen(clip);
-+            pre[dc] = (char *)malloc(a + c + 1);
++            const char *rest = s_vk_prelude + sizeof ver - 1;   /* s_vk_prelude starts with ver */
++            size_t v = sizeof ver - 1, m = nv2a_shader_multiview ? sizeof mv - 1 : 0, a = strlen(rest), c = strlen(clip);
++            pre[dc] = (char *)malloc(v + m + a + c + 1);
 +            if (!pre[dc])
 +                return s_vk_prelude;
-+            memcpy(pre[dc], s_vk_prelude, a);
-+            memcpy(pre[dc] + a, clip, c + 1);
++            memcpy(pre[dc], ver, v);
++            memcpy(pre[dc] + v, mv, m);
++            memcpy(pre[dc] + v + m, rest, a);
++            memcpy(pre[dc] + v + m + a, clip, c + 1);
 +        }
 +        return pre[dc];
 +    }
@@ -3168,6 +3175,8 @@ index 0000000..1327756
 +
 +const char *nv2a_gl_vsh_main_program(void)
 +{
++    if (nv2a_shader_vk && nv2a_shader_multiview)
++        return NV2A_VSH_MAIN("    nv2a_ib = (gl_InstanceIndex + gl_ViewIndex * 8) * 192;\n");
 +    if (nv2a_shader_vk)
 +        return NV2A_VSH_MAIN("    nv2a_ib = gl_InstanceIndex * 192;\n");
 +    return NV2A_VSH_MAIN("");
@@ -3520,10 +3529,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..854dd63
+index 0000000..0a3dc7e
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8206 @@
+@@ -0,0 +1,8576 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -3650,6 +3659,12 @@ index 0000000..854dd63
 +
 +static VkInstance       s_inst;
 +static VkPhysicalDevice s_pd;
++static VkBool32 s_have_multiview;   /* the device's multiview (frame interpolation) */
++/* RECOMP_INTERP=1 (and multiview): frame interpolation -- passes into a presented surface draw two
++ * layers, the frame and the one between it and the frame before (interp_draw). */
++static int s_interp;
++static int s_pace_half;             /* this flip presents two frames: the pacer at twice the rate */
++extern int nv2a_shader_multiview;   /* gl_vsh.c */
 +static VkDevice         s_dev;
 +static VkQueue          s_queue;
 +static uint32_t         s_qfam;
@@ -4018,6 +4033,7 @@ index 0000000..854dd63
 +    VkCommandBuffer cb;
 +    VkFence         fence;
 +    VkSemaphore     acquired, rendered;
++    VkSemaphore     acquired2, rendered2;   /* frame interpolation: the in-between frame's present */
 +    VkBuffer        ring;
 +    VkDeviceMemory  ring_mem;
 +    uint8_t        *ring_ptr;
@@ -4194,6 +4210,11 @@ index 0000000..854dd63
 +     * its width when a level starts at 16:9 / 16:10 and was never presented
 +     * again, so the level ran without MSAA) */
 +    uint32_t ms_again;
++    /* Frame interpolation (s_interp, interp_promote): the presented surface has two layers, the
++     * frame (0) and the frame between it and the one before (1), drawn in one multiview pass.
++     * view: layer 0 (sampled, copied, presented as ever), view1: layer 1, view_arr: both (drawn). */
++    uint32_t layers;
++    VkImageView view1, view_arr;
 +} VkSurf;
 +
 +/* the boot animation's frame (nv2a_vk_boot_frame): presented in place of a
@@ -4207,6 +4228,7 @@ index 0000000..854dd63
 +    uint32_t used;
 +    uint32_t bytes;            /* guest bytes (the colour target's extent; zeta pitch is the same) */
 +    uint32_t ms;               /* sample count of a multisampled surface's depth, 0 single */
++    uint32_t layers;           /* 2: a two-layer surface's (frame interpolation; view: both) */
 +} VkDepthBuf;
 +
 +#define VK_MAX_SURF 32
@@ -4567,11 +4589,15 @@ index 0000000..854dd63
 +
 +    if (d && d->ms != s->ms)
 +        d = NULL;                       /* a depth of the other sample count (MSAA just switched) */
++    if (d && (d->layers ? d->layers : 1) != (s->layers == 2 ? 2u : 1u))
++        d = NULL;                       /* frame interpolation: one of the other layer count */
 +    if (s_in_render && s_rt == s && s_rt_depth == d)
 +        return;
 +    end_rendering();
 +    barrier_all();
-+    ca.imageView = s->view;
++    ca.imageView = s->layers == 2 ? s->view_arr : s->view;
++    if (s->layers == 2)
++        ri.viewMask = 3;                /* the frame and the one between (interp_draw, gl_ViewIndex) */
 +    ca.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 +    ca.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 +    ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -4581,7 +4607,7 @@ index 0000000..854dd63
 +         * pass ends -- everything else reads that one */
 +        ca.imageView = s->ms_view;
 +        ca.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
-+        ca.resolveImageView = s->view;
++        ca.resolveImageView = s->layers == 2 ? s->view_arr : s->view;
 +        ca.resolveImageLayout = VK_IMAGE_LAYOUT_GENERAL;
 +    }
 +    ri.renderArea.extent.width = s->pw;
@@ -4695,7 +4721,8 @@ index 0000000..854dd63
 +        }
 +    }
 +    vi.image = *img;
-+    vi.viewType = layers == 6 ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D;
++    vi.viewType = layers == 6 ? VK_IMAGE_VIEW_TYPE_CUBE : layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
++                                                                     : VK_IMAGE_VIEW_TYPE_2D;
 +    vi.format = fmt;
 +    vi.subresourceRange.aspectMask = aspect & ~VK_IMAGE_ASPECT_STENCIL_BIT;
 +    vi.subresourceRange.levelCount = levels;
@@ -4735,6 +4762,15 @@ index 0000000..854dd63
 +        garbage_add(s->ms_image, s->ms_view, s->ms_mem);
 +    s->ms_image = VK_NULL_HANDLE; s->ms_view = VK_NULL_HANDLE; s->ms_mem = VK_NULL_HANDLE;
 +    s->ms = 0;
++}
++
++/* a two-layer surface's extra views go (frame interpolation; the image goes with its view) */
++static void layers_drop(VkSurf *s)
++{
++    if (s->view1) garbage_add(VK_NULL_HANDLE, s->view1, VK_NULL_HANDLE);
++    if (s->view_arr) garbage_add(VK_NULL_HANDLE, s->view_arr, VK_NULL_HANDLE);
++    s->view1 = s->view_arr = VK_NULL_HANDLE;
++    s->layers = 0;
 +}
 +
 +/* a multisampled 2D image (samples 2 / 4) */
@@ -4795,6 +4831,7 @@ index 0000000..854dd63
 +        if (s_scan == s) s_scan = NULL;
 +        garbage_add(s->image, s->view, s->mem);
 +        ms_drop(s);
++        layers_drop(s);
 +    }
 +    memset(s, 0, sizeof *s);
 +    s->va = va; s->w = w; s->h = h; s->used = s_frame;
@@ -4876,6 +4913,7 @@ index 0000000..854dd63
 +        vkCmdBlitImage(s_cb, s->image, VK_IMAGE_LAYOUT_GENERAL, img,
 +                       VK_IMAGE_LAYOUT_GENERAL, 1, &bl, VK_FILTER_LINEAR);
 +        garbage_add(s->image, s->view, s->mem);
++        layers_drop(s);
 +        s->ms_again = s->ms;            /* MSAA: made again at the new size at the next flip */
 +        ms_drop(s);
 +        s->image = img; s->view = view; s->mem = mem;
@@ -4891,14 +4929,16 @@ index 0000000..854dd63
 +        barrier_all();
 +}
 +
-+static VkDepthBuf *depth_get(uint32_t va, uint32_t pw, uint32_t ph, uint32_t ms)
++static VkDepthBuf *depth_get(uint32_t va, uint32_t pw, uint32_t ph, uint32_t ms, uint32_t layers)
 +{
 +    VkDepthBuf *d, *victim = NULL;
 +    int i, ok;
 +
++    if (layers < 2)
++        layers = 1;
 +    for (i = 0; i < VK_MAX_DEPTH; i++) {
 +        if (s_depth[i].image && s_depth[i].va == va && s_depth[i].pw == pw && s_depth[i].ph == ph
-+            && s_depth[i].ms == ms) {
++            && s_depth[i].ms == ms && (s_depth[i].layers ? s_depth[i].layers : 1) == layers) {
 +            s_depth[i].used = s_frame;
 +            return &s_depth[i];
 +        }
@@ -4912,16 +4952,18 @@ index 0000000..854dd63
 +    }
 +    memset(d, 0, sizeof *d);
 +    d->va = va; d->pw = pw; d->ph = ph; d->used = s_frame;
-+    if (ms)
-+        ok = make_image_ms(pw, ph, ms, s_depth_fmt, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
-+                           VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-+                           VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT,
-+                           &d->image, &d->view, &d->mem);
-+    else
-+        ok = make_image(pw, ph, s_depth_fmt, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
-+                        VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-+                        VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT,
-+                        &d->image, &d->view, &d->mem);
++    if (ms) {
++        s_mk_samples = (VkSampleCountFlagBits)ms;
++        ok = make_image_n(pw, ph, layers, s_depth_fmt, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
++                          VK_IMAGE_USAGE_TRANSFER_DST_BIT,
++                          VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT,
++                          &d->image, &d->view, &d->mem);
++        s_mk_samples = VK_SAMPLE_COUNT_1_BIT;
++    } else
++        ok = make_image_n(pw, ph, layers, s_depth_fmt, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
++                          VK_IMAGE_USAGE_TRANSFER_DST_BIT,
++                          VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT,
++                          &d->image, &d->view, &d->mem);
 +    if (!ok) {
 +        LOGE("depth 0x%08X %ux%u%s: image creation failed\n", va, pw, ph, ms ? " (MSAA)" : "");
 +        if (ms)
@@ -4932,9 +4974,11 @@ index 0000000..854dd63
 +        return NULL;
 +    }
 +    d->ms = ms;
++    d->layers = layers;
 +    {
 +        VkClearDepthStencilValue z = { 1.0f, 0 };
-+        VkImageSubresourceRange rg = { VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0, 1 };
++        VkImageSubresourceRange rg = { VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0,
++                                       VK_REMAINING_ARRAY_LAYERS };
 +        vkCmdClearDepthStencilImage(s_cb, d->image, VK_IMAGE_LAYOUT_GENERAL, &z, 1, &rg);
 +    }
 +    if (s_trace)
@@ -5029,6 +5073,7 @@ index 0000000..854dd63
 +        if (s_scan == s) s_scan = NULL;
 +        garbage_add(s->image, s->view, s->mem);
 +        ms_drop(s);
++        layers_drop(s);
 +        memset(s, 0, sizeof *s);
 +        s_drop_surf++;
 +    }
@@ -5101,7 +5146,7 @@ index 0000000..854dd63
 +        }
 +    }
 +    if (s && zeta_va) {
-+        *dout = depth_get(zeta_va, s->pw, s->ph, s->ms);
++        *dout = depth_get(zeta_va, s->pw, s->ph, s->ms, s->layers);
 +        if (*dout)
 +            (*dout)->bytes = s->span;
 +    }
@@ -6647,8 +6692,8 @@ index 0000000..854dd63
 +    char path[256];
 +    PipeRecVi rec;
 +    FILE *f;
-+    if (s_prewarming || !cache_path(path, sizeof path, PIPE_REC_FILE))
-+        return;
++    if (s_prewarming || (k->samples & 0x100) || !cache_path(path, sizeof path, PIPE_REC_FILE))
++        return;                     /* (multiview ones: made again when interpolation is on) */
 +    memset(&rec, 0, sizeof rec);
 +    rec.r.magic = PIPE_REC_MAGIC;
 +    rec.r.vkey = s_prog[k->prog].vkey;
@@ -6736,7 +6781,8 @@ index 0000000..854dd63
 +     * (vkCmdSetDepthBias, apply_dynamic) and 0/0 when the title has it off --
 +     * no pipeline variants, Vulkan 1.0 core, nothing in the shader. */
 +    rs.depthBiasEnable = VK_TRUE;
-+    ms.rasterizationSamples = k->samples ? (VkSampleCountFlagBits)k->samples : VK_SAMPLE_COUNT_1_BIT;
++    ms.rasterizationSamples = (k->samples & 0xFF) ? (VkSampleCountFlagBits)(k->samples & 0xFF) : VK_SAMPLE_COUNT_1_BIT;
++    rci.viewMask = (k->samples & 0x100) ? 3u : 0u;   /* frame interpolation's two-layer passes */
 +    memset(&ba, 0, sizeof ba);
 +    ba.blendEnable = k->blend ? VK_TRUE : VK_FALSE;
 +    ba.srcColorBlendFactor = ba.srcAlphaBlendFactor = blend_factor(k->bsrc);
@@ -7248,6 +7294,7 @@ index 0000000..854dd63
 +    VkDeviceQueueCreateInfo qci = { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
 +    VkDeviceCreateInfo dci = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
 +    VkPhysicalDeviceFeatures2 f2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
++    VkPhysicalDeviceVulkan11Features f11 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
 +    VkPhysicalDeviceVulkan13Features f13 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
 +    VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT fvi =
 +        { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT };
@@ -7516,7 +7563,25 @@ index 0000000..854dd63
 +    feds.extendedDynamicState = VK_TRUE;
 +    if (!s_baked_vi)
 +        f13.pNext = &fvi;
-+    f2.pNext = &f13;
++    /* multiview (Vulkan 1.1), where the device has it: frame interpolation draws a frame and the
++     * one between it and the frame before in one pass, two layers (gl_ViewIndex) */
++    {
++        VkPhysicalDeviceFeatures2 q2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
++        VkPhysicalDeviceVulkan11Features q11 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
++        q2.pNext = &q11;
++        vkGetPhysicalDeviceFeatures2(s_pd, &q2);
++        s_have_multiview = q11.multiview;
++        f11.multiview = q11.multiview;
++        f11.pNext = &f13;
++        {
++            const char *e = getenv("RECOMP_INTERP");
++            s_interp = e && *e == '1' && s_have_multiview;
++            nv2a_shader_multiview = s_interp;
++            if (e && *e == '1')
++                LOGE("frame interpolation: %s\n", s_interp ? "on" : "off (the device has no multiview)");
++        }
++    }
++    f2.pNext = &f11;
 +    f2.features.textureCompressionBC = s_have_bc ? VK_TRUE : VK_FALSE;
 +    f2.features.depthClamp = s_have_depth_clamp ? VK_TRUE : VK_FALSE;
 +    f2.features.samplerAnisotropy = s_aniso > 1.0f ? VK_TRUE : VK_FALSE;
@@ -7657,6 +7722,8 @@ index 0000000..854dd63
 +        vkCreateFence(s_dev, &fci, NULL, &f->fence);
 +        vkCreateSemaphore(s_dev, &sci, NULL, &f->acquired);
 +        vkCreateSemaphore(s_dev, &sci, NULL, &f->rendered);
++        vkCreateSemaphore(s_dev, &sci, NULL, &f->acquired2);
++        vkCreateSemaphore(s_dev, &sci, NULL, &f->rendered2);
 +        bci.size = RING_BYTES;
 +        bci.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
 +                    VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
@@ -8806,6 +8873,8 @@ index 0000000..854dd63
 +}
 +
 +/* One more instance of the held draw, when b is one; 0: draw it normally. */
++static void interp_draw(const Nv2aRawBatch *b, uint32_t n, float (*out)[4], float (*mid)[4]);   /* frame interpolation, below */
++
 +static int pend_append(const Nv2aRawBatch *b, int changed)
 +{
 +    VkDeviceSize at;
@@ -8822,10 +8891,130 @@ index 0000000..854dd63
 +    at = ring_alloc(VK_CONST_SIZE, s_ubo_align, &map);
 +    if (!map)
 +        return 0;
-+    memcpy(map, b->vp_consts, VK_CONST_SIZE);
++    interp_draw(b, s_pend.n, (float (*)[4])map, NULL);   /* b->vp_consts (no instancing while s_interp) */
 +    s_pend.count++;
 +    s_st_inst++;
 +    return 1;
++}
++
++/* ---- Frame interpolation groundwork ---------------------------------------------------------------
++ * A draw pairs with the draw of the frame before that has the same vertex program, index and vertex
++ * count and first texture (not the vertex address: titles write vertices to new memory each frame).
++ * Its transform constants blended with the pair's give the draw between the two frames.
++ *   RECOMP_INTERP_STATS=1  every 300 frames: draws a frame, paired, moved
++ *   RECOMP_INTERP_TEST=f   draw every frame with its constants blended f of the way back to the frame
++ *                          before (0.5: halfway), to see that pairing and blending hold */
++#define IDRAW_MAX 4096
++typedef struct { uint64_t key; float c[192][4]; } IDraw;
++static IDraw *s_idraw[2];
++static int s_idraw_n[2], s_idraw_cur, s_istat = -1;
++static float s_itest;
++static int16_t s_islot[IDRAW_MAX * 2];          /* the frame before's draws by key */
++static uint8_t s_iused[IDRAW_MAX];
++static uint64_t s_is_draws, s_is_paired, s_is_moved, s_is_frames;
++
++static int interp_on(void)
++{
++    if (s_istat < 0) {
++        const char *e = getenv("RECOMP_INTERP_STATS"), *t = getenv("RECOMP_INTERP_TEST");
++        s_itest = t ? (float)atof(t) : 0.0f;
++        s_istat = (e && *e == '1') || s_itest > 0.0f || s_interp;
++        if (s_istat) {
++            s_idraw[0] = (IDraw *)calloc(IDRAW_MAX, sizeof(IDraw));
++            s_idraw[1] = (IDraw *)calloc(IDRAW_MAX, sizeof(IDraw));
++            if (!s_idraw[0] || !s_idraw[1]) s_istat = 0;
++            memset(s_islot, 0xFF, sizeof s_islot);
++        }
++    }
++    return s_istat;
++}
++
++static uint64_t interp_key(const Nv2aRawBatch *b, uint32_t n)
++{
++    return prog_hash(b) ^ ((uint64_t)n << 40) ^ ((uint64_t)b->vertex_count << 20)
++         ^ (uint64_t)b->tex_va[0] * 0x9E3779B97F4A7C15ull;
++}
++
++static uint32_t interp_slot(uint64_t key) { return (uint32_t)(key ^ key >> 29) & (IDRAW_MAX * 2 - 1); }
++
++/* The frame before's draw this one pairs with (each pairs once), or NULL. */
++static const IDraw *interp_pair(uint64_t key)
++{
++    const IDraw *prev = s_idraw[s_idraw_cur ^ 1];
++    uint32_t h;
++    for (h = interp_slot(key); s_islot[h] >= 0; h = (h + 1) & (IDRAW_MAX * 2 - 1)) {
++        int k = s_islot[h];
++        if (prev[k].key == key && !s_iused[k]) {
++            s_iused[k] = 1;
++            return &prev[k];
++        }
++    }
++    return NULL;
++}
++
++/* out[c][x] + (p[c][x] - out[c][x]) * f for all 192 registers, into to */
++static void interp_blend(float (*to)[4], const float (*out)[4], const float (*p)[4], float f)
++{
++    int i, x;
++    for (i = 0; i < 192; i++)
++        for (x = 0; x < 4; x++)
++            to[i][x] = out[i][x] + (p[i][x] - out[i][x]) * f;
++}
++
++/* Note a draw (its constants as the title set them). out: the constants to draw with; mid (s_interp):
++ * those of the frame between this one and the one before (this one's if it pairs with none). */
++static void interp_draw(const Nv2aRawBatch *b, uint32_t n, float (*out)[4], float (*mid)[4])
++{
++    IDraw *d;
++    const IDraw *p;
++    uint64_t key;
++    memcpy(out, b->vp_consts, VK_CONST_SIZE);
++    if (mid)
++        memcpy(mid, b->vp_consts, VK_CONST_SIZE);
++    if (!interp_on())
++        return;
++    key = interp_key(b, n);
++    p = interp_pair(key);
++    s_is_draws++;
++    if (p) {
++        s_is_paired++;
++        s_is_moved += memcmp(p->c, b->vp_consts, VK_CONST_SIZE) != 0;
++        if (mid)
++            interp_blend(mid, b->vp_consts, (const float (*)[4])p->c, 0.5f);
++        if (s_itest > 0.0f)
++            interp_blend(out, b->vp_consts, (const float (*)[4])p->c, s_itest);
++    }
++    if (s_idraw_n[s_idraw_cur] < IDRAW_MAX) {
++        d = &s_idraw[s_idraw_cur][s_idraw_n[s_idraw_cur]++];
++        d->key = key;
++        memcpy(d->c, b->vp_consts, VK_CONST_SIZE);
++    }
++}
++
++static void interp_frame_end(void)
++{
++    const IDraw *cur;
++    int k;
++    if (s_istat <= 0)
++        return;
++    if (++s_is_frames % 300 == 0 && s_is_draws && s_istat) {
++        fprintf(stderr, "[INTERP] last 300 frames: %.1f draws a frame, %.1f%% paired (%.1f%% of pairs moved)%s\n",
++                (double)s_is_draws / 300.0, 100.0 * (double)s_is_paired / (double)s_is_draws,
++                s_is_paired ? 100.0 * (double)s_is_moved / (double)s_is_paired : 0.0,
++                s_itest > 0.0f ? ", drawn blended (RECOMP_INTERP_TEST)" : "");
++        s_is_draws = s_is_paired = s_is_moved = 0;
++    }
++    /* this frame's draws become the frame before's */
++    s_idraw_cur ^= 1;
++    cur = s_idraw[s_idraw_cur ^ 1];
++    memset(s_islot, 0xFF, sizeof s_islot);
++    memset(s_iused, 0, sizeof s_iused);
++    for (k = 0; k < s_idraw_n[s_idraw_cur ^ 1]; k++) {
++        uint32_t h = interp_slot(cur[k].key);
++        while (s_islot[h] >= 0) h = (h + 1) & (IDRAW_MAX * 2 - 1);
++        s_islot[h] = (int16_t)k;
++    }
++    s_idraw_n[s_idraw_cur] = 0;
 +}
 +
 +static void vk_draw_raw(const Nv2aRawBatch *b)
@@ -8990,7 +9179,8 @@ index 0000000..854dd63
 +        d = NULL;                            /* as begin_rendering attaches it */
 +    key.depth = d != NULL;
 +    key.topo = cls;
-+    key.samples = s->ms;                     /* MSAA: the presented surface's sample count */
++    key.samples = s->ms                      /* MSAA: the presented surface's sample count */
++                | (s->layers == 2 ? 0x100u : 0u);   /* bit 8: a multiview pass (frame interpolation) */
 +    if (s_baked_vi)
 +        vertex_formats(b, key.vfmt);
 +    pipe = pipe_get(&key);
@@ -9171,14 +9361,17 @@ index 0000000..854dd63
 +    }
 +    {
 +        /* Constants last: repeats append theirs right behind (pend_append). */
-+        VkDeviceSize cat = ring_alloc(VK_CONST_SIZE, s_ubo_align, &map), range;
++        /* Frame interpolation (s_interp): slot 8 holds the constants of the frame between this one
++         * and the one before, which view 1 draws with (gl_vsh.c); no instancing. */
++        VkDeviceSize cat = ring_alloc(s_interp ? VK_CONST_SIZE * 9 : VK_CONST_SIZE, s_ubo_align, &map), range;
 +        if (!map) return;
-+        memcpy(map, b->vp_consts, VK_CONST_SIZE);
-+        range = (VkDeviceSize)VK_CONST_SIZE * VK_INST_MAX;
++        interp_draw(b, n, (float (*)[4])map,
++                    s_interp ? (float (*)[4])((uint8_t *)map + VK_CONST_SIZE * 8) : NULL);
++        range = (VkDeviceSize)VK_CONST_SIZE * (s_interp ? 9 : VK_INST_MAX);
 +        if (range > s_ubo_range) range = s_ubo_range;
 +        if (cat + range > RING_BYTES) range = RING_BYTES - cat;
 +        range = range / VK_CONST_SIZE * VK_CONST_SIZE;
-+        inst_room = (uint32_t)(range / VK_CONST_SIZE);
++        inst_room = s_interp ? 1 : (uint32_t)(range / VK_CONST_SIZE);
 +        ub[2].buffer = s_f->ring;
 +        ub[2].offset = cat;
 +        ub[2].range = range;
@@ -9218,7 +9411,7 @@ index 0000000..854dd63
 + * fittings write, and without the clear it stayed 1 over every wall. */
 +static VkPipelineLayout s_clr_layout;
 +static VkShaderModule s_clr_vs, s_clr_fs;
-+static VkPipeline s_clr_pipe[16][2][3];         /* [write mask][depth attached][1 / 2 / 4 samples] */
++static VkPipeline s_clr_pipe[16][2][3][2];      /* [write mask][depth attached][1 / 2 / 4 samples][multiview] */
 +
 +static VkPipeline clear_pipe(uint32_t vkmask, int depth, uint32_t samples)
 +{
@@ -9236,7 +9429,10 @@ index 0000000..854dd63
 +    VkPipelineRenderingCreateInfo rci = { VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
 +    VkFormat cfmt = VK_FORMAT_B8G8R8A8_UNORM;
 +    static const VkDynamicState dyn[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
-+    VkPipeline *pp = &s_clr_pipe[vkmask & 15][depth != 0][samples >= 4 ? 2 : samples >= 2 ? 1 : 0];
++    uint32_t mv = (samples & 0x100) != 0;         /* bit 8: a two-layer pass (frame interpolation) */
++    VkPipeline *pp;
++    samples &= 0xFF;
++    pp = &s_clr_pipe[vkmask & 15][depth != 0][samples >= 4 ? 2 : samples >= 2 ? 1 : 0][mv];
 +
 +    if (*pp)
 +        return *pp;
@@ -9283,6 +9479,7 @@ index 0000000..854dd63
 +    dy.dynamicStateCount = (uint32_t)(sizeof dyn / sizeof dyn[0]);
 +    dy.pDynamicStates = dyn;
 +    rci.colorAttachmentCount = 1;
++    rci.viewMask = mv ? 3u : 0u;
 +    rci.pColorAttachmentFormats = &cfmt;
 +    if (depth) {
 +        rci.depthAttachmentFormat = s_depth_fmt;
@@ -9365,7 +9562,7 @@ index 0000000..854dd63
 +    if ((flags & 0xF0) && (flags & 0xF0) != 0xF0) {
 +        /* CLEAR_SURFACE R 0x10, G 0x20, B 0x40, A 0x80: the same order as
 +         * VkColorComponentFlags. */
-+        VkPipeline cp = clear_pipe((flags >> 4) & 0xF, d != NULL, s->ms);
++        VkPipeline cp = clear_pipe((flags >> 4) & 0xF, d != NULL, s->ms | (s->layers == 2 ? 0x100u : 0u));
 +        if (cp) {
 +            float c[4];
 +            argb_vec4(argb, c);
@@ -9439,6 +9636,12 @@ index 0000000..854dd63
 +    memset(&rg, 0, sizeof rg);
 +    rg.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 +    rg.imageSubresource.layerCount = 1;
++    {   /* RECOMP_INTERP_SHOT=1 (test): a two-layer surface's in-between frame (layer 1) instead */
++        static int mid = -1;
++        if (mid < 0) { const char *e = getenv("RECOMP_INTERP_SHOT"); mid = e && *e == '1'; }
++        if (mid && s->layers == 2)
++            rg.imageSubresource.baseArrayLayer = 1;
++    }
 +    rg.imageExtent.width = s->pw;
 +    rg.imageExtent.height = s->ph;
 +    rg.imageExtent.depth = 1;
@@ -10585,9 +10788,13 @@ index 0000000..854dd63
 +/* s gets a multisampled image of n samples (filled from its own image) */
 +static int ms_set(VkSurf *s, uint32_t n)
 +{
++    int ok;
 +    ms_drop(s);
-+    if (!make_image_ms(s->pw, s->ph, n, VK_FORMAT_B8G8R8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
-+                       VK_IMAGE_ASPECT_COLOR_BIT, &s->ms_image, &s->ms_view, &s->ms_mem)) {
++    s_mk_samples = (VkSampleCountFlagBits)n;     /* a two-layer surface's: two layers (frame interpolation) */
++    ok = make_image_n(s->pw, s->ph, s->layers == 2 ? 2 : 1, VK_FORMAT_B8G8R8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
++                      VK_IMAGE_ASPECT_COLOR_BIT, &s->ms_image, &s->ms_view, &s->ms_mem);
++    s_mk_samples = VK_SAMPLE_COUNT_1_BIT;
++    if (!ok) {
 +        s->ms_image = VK_NULL_HANDLE; s->ms_view = VK_NULL_HANDLE; s->ms_mem = VK_NULL_HANDLE;
 +        return 0;
 +    }
@@ -10764,7 +10971,7 @@ index 0000000..854dd63
 +    static double avg_in;
 +    static unsigned win_n, late_run, n_out, n_even, waits_us_sum;
 +    static int log = -1;
-+    const uint64_t P = s_pace_ns, TOL = 1500000ull;
++    const uint64_t P = s_pace_half ? s_pace_ns / 2 : s_pace_ns, TOL = 1500000ull;
 +    uint64_t now = hz_now(), wait = 0, out;
 +
 +    if (log < 0) {
@@ -10824,6 +11031,140 @@ index 0000000..854dd63
 +    }
 +}
 +
++/* ---- Frame interpolation: the presented surface ----------------------------------------------------
++ * The presented surface gets a second layer (interp_promote, at a flip, for the next frame's passes):
++ * its passes draw both in one go (multiview), layer 1 with the constants between this frame and the one
++ * before (interp_draw). The flip presents layer 1, then layer 0 as ever, paced at twice the rate. */
++static VkImageView layer_view(VkImage img, uint32_t layer)
++{
++    VkImageViewCreateInfo vi = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
++    VkImageView v = VK_NULL_HANDLE;
++    vi.image = img;
++    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
++    vi.format = VK_FORMAT_B8G8R8A8_UNORM;
++    vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
++    vi.subresourceRange.levelCount = 1;
++    vi.subresourceRange.baseArrayLayer = layer;
++    vi.subresourceRange.layerCount = 1;
++    if (vkCreateImageView(s_dev, &vi, NULL, &v) != VK_SUCCESS)
++        return VK_NULL_HANDLE;
++    return v;
++}
++
++static void interp_promote(VkSurf *s)
++{
++    VkImage img; VkImageView arr, v0, v1; VkDeviceMemory mem;
++    VkImageCopy cp;
++    if (!s_interp || !s || !s->image || s->layers == 2 || s == &s_boot)
++        return;
++    if (!make_image_n(s->pw, s->ph, 2, VK_FORMAT_B8G8R8A8_UNORM,
++                      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
++                      VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
++                      VK_IMAGE_ASPECT_COLOR_BIT, &img, &arr, &mem)) {
++        LOGE("frame interpolation: surface 0x%08X %ux%u: no memory for its second layer\n", s->va, s->pw, s->ph);
++        return;
++    }
++    v0 = layer_view(img, 0);
++    v1 = layer_view(img, 1);
++    if (!v0 || !v1) {
++        garbage_add(img, arr, mem);
++        if (v0) garbage_add(VK_NULL_HANDLE, v0, VK_NULL_HANDLE);
++        if (v1) garbage_add(VK_NULL_HANDLE, v1, VK_NULL_HANDLE);
++        return;
++    }
++    if (s_rt == s) end_rendering(), s_rt = NULL;
++    end_rendering();
++    barrier_all();
++    memset(&cp, 0, sizeof cp);
++    cp.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
++    cp.srcSubresource.layerCount = 1;
++    cp.dstSubresource = cp.srcSubresource;
++    cp.extent.width = s->pw; cp.extent.height = s->ph; cp.extent.depth = 1;
++    vkCmdCopyImage(s_cb, s->image, VK_IMAGE_LAYOUT_GENERAL, img, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
++    cp.dstSubresource.baseArrayLayer = 1;
++    vkCmdCopyImage(s_cb, s->image, VK_IMAGE_LAYOUT_GENERAL, img, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
++    barrier_all();
++    garbage_add(s->image, s->view, s->mem);
++    s->image = img; s->mem = mem;
++    s->view = v0; s->view1 = v1; s->view_arr = arr;
++    s->layers = 2;
++    s->gen++;
++    if (s->ms && !ms_set(s, s->ms))              /* MSAA: its multisampled image with two layers too */
++        LOGE("frame interpolation: surface 0x%08X: no memory for a two-layer MSAA image -- without MSAA\n", s->va);
++    LOGE("frame interpolation: surface 0x%08X %ux%u draws two layers%s\n", s->va, s->pw, s->ph,
++         s->ms ? " (MSAA)" : "");
++}
++
++/* The in-between frame (layer 1 of s) into a swapchain image of its own, letterboxed as the frame;
++ * 1: acquired and recorded (*idx2), presented after the submit before the frame's own image. */
++static int interp_present_mid(VkSurf *s, uint32_t *idx2)
++{
++    s_pace_half = 0;
++    VkImageMemoryBarrier b = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
++    VkImageSubresourceRange rg = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
++    VkClearColorValue black = { { 0, 0, 0, 1 } };
++    VkImageBlit bl;
++    VkMemoryBarrier mb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
++    VkImage dst;
++    float lw, lh, ww, wh, scale;
++    int dw, dh, dx, dy;
++    VkResult rr;
++
++    if (!s_interp || !s || s->layers != 2 || !s_drew_any || s_headless || s_boot_on)
++        return 0;
++    /* a display under 100 Hz shows no more frames than the game makes; with vsync two presents a
++     * frame would halve the game (RECOMP_INTERP_ANY_HZ=1: present it anyway, test) */
++    {
++        static int any = -1;
++        if (any < 0) { const char *e = getenv("RECOMP_INTERP_ANY_HZ"); any = e && *e == '1'; }
++        if (!any && s_display_hz > 0.0f && s_display_hz < 100.0f)
++            return 0;
++    }
++    rr = vkAcquireNextImageKHR(s_dev, s_swapchain, 100000000ull, s_f->acquired2, VK_NULL_HANDLE, idx2);
++    if (rr != VK_SUCCESS && rr != VK_SUBOPTIMAL_KHR)
++        return 0;                          /* none to spare / out of date: this frame without it */
++    dst = s_sc_images[*idx2];
++    lw = (float)s->w / (float)s->aa_sx; lh = (float)s->h / (float)s->aa_sy;
++    ww = (float)s_sc_extent.width; wh = (float)s_sc_extent.height;
++    if ((xbox_present_wide() || (xbox_video_widescreen() && stretch_43())) && lw < lh * 1.5f)
++        lw = lh * (float)xbox_video_aspect();
++    scale = ww / lw < wh / lh ? ww / lw : wh / lh;
++    dw = (int)(lw * scale); dh = (int)(lh * scale);
++    dx = ((int)ww - dw) / 2; dy = ((int)wh - dh) / 2;
++    end_rendering();
++    barrier_all();
++    b.srcAccessMask = 0;
++    b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++    b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++    b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
++    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++    b.image = dst;
++    b.subresourceRange = rg;
++    vkCmdPipelineBarrier(s_cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
++    vkCmdClearColorImage(s_cb, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rg);
++    mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++    mb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++    vkCmdPipelineBarrier(s_cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
++    memset(&bl, 0, sizeof bl);
++    bl.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
++    bl.srcSubresource.baseArrayLayer = 1;                 /* the in-between frame */
++    bl.srcSubresource.layerCount = 1;
++    bl.srcOffsets[1].x = (int32_t)s->pw; bl.srcOffsets[1].y = (int32_t)s->ph; bl.srcOffsets[1].z = 1;
++    bl.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
++    bl.dstSubresource.layerCount = 1;
++    bl.dstOffsets[0].x = dx; bl.dstOffsets[0].y = dy;
++    bl.dstOffsets[1].x = dx + dw; bl.dstOffsets[1].y = dy + dh; bl.dstOffsets[1].z = 1;
++    vkCmdBlitImage(s_cb, s->image, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl,
++                   VK_FILTER_LINEAR);
++    b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++    b.dstAccessMask = 0;
++    b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
++    b.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
++    vkCmdPipelineBarrier(s_cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &b);
++    s_pace_half = 1;
++    return 1;
++}
++
 +static void vk_flip(void)
 +{
 +    static int dump_every = -1;
@@ -10836,10 +11177,16 @@ index 0000000..854dd63
 +    VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO };
 +    VkPipelineStageFlags ws = VK_PIPELINE_STAGE_TRANSFER_BIT |
 +                              VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
++    /* frame interpolation: the in-between frame's swapchain image, presented first */
++    int have_mid = 0;
++    uint32_t idx2 = 0;
++    VkSemaphore wsem[2], ssem[2];
++    VkPipelineStageFlags wst[2];
 +
 +    if (!ready())
 +        return;
 +    pend_flush();
++    interp_frame_end();
 +    s_frame++;
 +    if (s_inst_alt)
 +        s_inst_on = s_frame & 1;
@@ -11120,6 +11467,7 @@ index 0000000..854dd63
 +    /* ANTIALIASING = MSAA: the presented surface's multisampled image, made
 +     * or dropped here for the next frame's passes */
 +    ms_flip(s);
++    interp_promote(s);            /* frame interpolation: two layers from the next frame on */
 +    /* ANTIALIASING = SMAA: the surface's anti-aliased copy, presented below
 +     * in its place (pres); the letterbox stays worked out from s */
 +    if (s && s_drew_any && !s_headless && aa_mode() == NV2A_VK_AA_SMAA)
@@ -11175,6 +11523,9 @@ index 0000000..854dd63
 +        } else if (rr == VK_SUCCESS || rr == VK_SUBOPTIMAL_KHR) {
 +            VkImage dst = s_sc_images[idx];
 +            VT("flip %u: acquired image %u\n", s_frame, idx);
++            /* frame interpolation: the in-between frame's image, acquired only once this one is
++             * (a swapchain made again in between would leave it stale); presented first */
++            have_mid = interp_present_mid(s, &idx2);
 +            VkImageMemoryBarrier b = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
 +            VkImageSubresourceRange rg = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
 +            VkClearColorValue black = { { 0, 0, 0, 1 } };
@@ -11283,9 +11634,33 @@ index 0000000..854dd63
 +        si.signalSemaphoreCount = 1;
 +        si.pSignalSemaphores = &s_f->rendered;
 +    }
++    if (have_mid) {
++        wsem[0] = s_f->acquired2; wsem[1] = s_f->acquired;
++        ssem[0] = s_f->rendered2; ssem[1] = s_f->rendered;
++        wst[0] = wst[1] = ws;
++        si.waitSemaphoreCount = have_image ? 2 : 1;
++        si.pWaitSemaphores = wsem;
++        si.pWaitDstStageMask = wst;
++        si.signalSemaphoreCount = have_image ? 2 : 1;
++        si.pSignalSemaphores = ssem;
++    }
 +    if (vkQueueSubmit(s_queue, 1, &si, s_f->fence) != VK_SUCCESS)
 +        LOGE("vkQueueSubmit failed\n");
 +    s_f->submitted = 1;
++    if (have_mid) {
++        VkPresentInfoKHR pm = { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
++        VkResult pr;
++        pm.waitSemaphoreCount = 1;
++        pm.pWaitSemaphores = &s_f->rendered2;
++        pm.swapchainCount = 1;
++        pm.pSwapchains = &s_swapchain;
++        pm.pImageIndices = &idx2;
++        if (!s_present_fifo)
++            present_pace();
++        pr = vkQueuePresentKHR(s_queue, &pm);
++        (void)pr;   /* out of date: the frame's own present below finds it too and makes the swapchain again
++                     * (a rejected present still waits on its semaphore) */
++    }
 +    if (have_image) {
 +        VkPresentInfoKHR pi = { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
 +        VkResult pr;
@@ -11295,7 +11670,11 @@ index 0000000..854dd63
 +        pi.pSwapchains = &s_swapchain;
 +        pi.pImageIndices = &idx;
 +        VT("flip %u: vkQueuePresentKHR\n", s_frame);
-+        present_pace();
++        /* frame interpolation with vsync (FIFO): no pacing of our own, the display shows the
++         * in-between frame and this one a refresh apart and its queue paces the game; without,
++         * both go through the pacer at twice the rate (s_pace_half) */
++        if (!have_mid || !s_present_fifo)
++            present_pace();
 +        xbox_ft_push(FT_PRESENT);
 +        pr = vkQueuePresentKHR(s_queue, &pi);
 +        xbox_ft_pop();
