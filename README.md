@@ -16,9 +16,8 @@
 
 </div>
 
-> [!WARNING]
-> **Early version (v0.3.0).** The menus, movies and races run at an even 60 fps, but things are
-> still being fixed. Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> [!NOTE]
+> **Version 1.0.0.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!CAUTION]
@@ -33,21 +32,15 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | --- | --- |
 | 🎿 **The whole game** | Intro movies, menus, races and tricks, recompiled from the Xbox code: no emulator. |
 | 🎞️ **An even 60 fps** | Every frame is shown on an exact 60 Hz rhythm, as on the console. Split screen and heavy areas stay at 60 too. |
+| 🚀 **Smooth on fast screens** | Frame interpolation for 100 Hz and faster screens: a frame drawn between each two the game makes (F1 > Display). |
 | 🖥️ **Sharper picture** | Render at 1x to 4x the original 640 x 480, with FXAA, SMAA or MSAA and up to 16x texture filtering. |
 | 📐 **16:9 widescreen** | The game's own widescreen mode. Menus are stretched, as on a widescreen TV; movies stay 4:3. |
-| 🎮 **Controllers and keyboard** | Controllers with vibration, and the keyboard (its layout is in the settings menu). |
+| 🎮 **Controllers and keyboard** | Controllers with vibration, and the keyboard (its layout is in the settings menu). Optional PS2 layout: grabs on the four shoulder buttons. |
+| 🧪 **Cheats** | F1 > Cheats: unlimited boost, max uber and super uber, max stats, all gear, infinite money, unlock all, no knockdowns, head start, fast recovery and Super AI. |
 | 🔊 **Sound** | The game's 5.1 mix, down to stereo on both speakers. |
 | ⚙️ **Settings menu** | F1 (or Back + Start) in the game. Every change is saved at once. |
 
 ## 🗺️ To-do
-
-**Being worked on now**
-
-- [ ] **High refresh rates:** 120 Hz and up, as an option (today the game runs at 60)
-  - [x] Race clock and speed right at 120 Hz
-  - [ ] The time limit in Freestyle events (Slopestyle and the others)
-  - [ ] Jumps and aerials
-  - [ ] The USA release
 
 **Being looked into**
 
@@ -55,10 +48,13 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 
 **Planned**
 
-- [ ] Smooth camera option
 - [ ] HD texture packs (replacement textures)
-- [ ] PS2 control scheme: the shoulder buttons as dedicated grab buttons
-- [ ] Cheat menu: infinite boost, infinite money, unlock everything and more
+
+**Done in 1.0.0**
+
+- [x] High refresh rates: frame interpolation for 100 Hz and faster screens
+- [x] PS2 control scheme: the shoulder buttons as dedicated grab buttons
+- [x] Cheat menu: infinite boost, infinite money, unlock everything and more
 
 ## 💿 Supported discs
 
