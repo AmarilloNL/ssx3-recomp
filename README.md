@@ -36,6 +36,7 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🖥️ **Sharper picture** | Render at 1x to 4x the original 640 x 480, with FXAA, SMAA or MSAA and up to 16x texture filtering. |
 | 📐 **16:9 widescreen** | The game's own widescreen mode. Menus are stretched, as on a widescreen TV; movies stay 4:3. |
 | 🎮 **Controllers and keyboard** | Controllers with vibration, and the keyboard (its layout is in the settings menu). Optional PS2 layout: grabs on the four shoulder buttons. |
+| 🖼️ **HD texture packs** | Put a pack in `userdata\textures` and the game draws its pictures instead of its own. F1 can save the game's textures for making one. |
 | 🧪 **Cheats** | F1 > Cheats: unlimited boost, max uber and super uber, max stats, all gear, infinite money, unlock all, no knockdowns, head start, fast recovery and Super AI. |
 | 🔊 **Sound** | The game's 5.1 mix, down to stereo on both speakers. |
 | ⚙️ **Settings menu** | F1 (or Back + Start) in the game. Every change is saved at once. |
@@ -46,9 +47,9 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 
 - [ ] Menu art missing on some Intel integrated graphics ([#2](https://github.com/AmarilloNL/ssx3-recomp/issues/2))
 
-**Planned**
+**Ready for the next release**
 
-- [ ] HD texture packs (replacement textures)
+- [x] HD texture packs (replacement textures)
 
 **Done in 1.0.0**
 
@@ -92,7 +93,7 @@ Press **F1** (or **Back + Start** on a controller) in the game.
 | Tab | Settings |
 | --- | --- |
 | **Display** | Windowed, borderless or fullscreen · aspect ratio 4:3 or 16:9 · VSync · FPS counter |
-| **Graphics** | Render resolution 1x to 4x · anti-aliasing (FXAA, SMAA, MSAA 2x / 4x) · texture filtering |
+| **Graphics** | Render resolution 1x to 4x · anti-aliasing (FXAA, SMAA, MSAA 2x / 4x) · texture filtering · HD textures · dump textures |
 | **Audio** | Volume |
 | **Controls** | Vibration |
 | **Keyboard** | What each key does |
@@ -105,6 +106,20 @@ Press **F1** (or **Back + Start** on a controller) in the game.
 | Tab / Shift + Tab | LB / RB | Switch tabs |
 | Esc | B | Close the menu |
 | — | Y | Quit the game (asks first) |
+
+## 🖼️ HD texture packs
+
+**Playing with a pack:** put its files in `source\dist\SSX3\userdata\textures` (subfolders are
+fine) and start the game. **F1 > Graphics > HD textures** turns packs off and on (after a restart).
+
+**Making a pack:** turn on **F1 > Graphics > Dump textures** and play. Every texture the game shows
+is saved once to `userdata\textures-dump` as a PNG, named like `256x256_0C_1A2B3C4D5E6F7A8B.png`
+(size, format, key). Draw a new version at any size up to 4096 a side, keep the 16-character key at
+the end of the name, and put it in `textures`. PNG, JPEG and BMP work.
+
+> [!TIP]
+> Many textures keep colour under fully transparent pixels, and the game uses it. Keep it when you
+> edit: some image editors wipe it, and the slopes then turn black.
 
 ## 💾 Saves and settings
 

@@ -62,6 +62,7 @@ set(GAME_SOURCES
     src/recomp_manual.c
     src/ssx3_settings.c
     src/ssx3_menu.cpp
+    src/ssx3_hdtex.cpp
     # Add game-specific sources here, e.g.:
     # src/asset_loader.c
     # src/custom_renderer.c
@@ -129,6 +130,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput>   # see src/input/CMakeLists.txt
     winmm
     shell32   # SHGetFolderPathW (the save folder)
+    windowscodecs ole32   # HD texture packs: PNG and the rest through WIC
     # Lets the fault handler resolve the host RIP back to the generated
     # function's symbol, i.e. to the guest function that faulted.
     dbghelp

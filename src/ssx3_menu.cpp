@@ -128,14 +128,15 @@ void SetOpen(bool open) {
 }
 
 // The settings read only when the game starts, as it started with them.
-int g_vsync_start = -1, g_widescreen_start = -1, g_interp_start = -1;
+int g_vsync_start = -1, g_widescreen_start = -1, g_interp_start = -1, g_hdtex_start = -1;
 
 void Changed() {
     ssx3_settings_apply(0);
     ssx3_settings_save();
     g_restart_needed = g_ssx3_settings.vsync != g_vsync_start ||
                        g_ssx3_settings.widescreen != g_widescreen_start ||
-                       g_ssx3_settings.interpolation != g_interp_start;
+                       g_ssx3_settings.interpolation != g_interp_start ||
+                       g_ssx3_settings.hd_textures != g_hdtex_start;
 }
 
 ImU32 Col(const ImVec4 &c, float alpha = 1.0f) {
@@ -190,8 +191,16 @@ const Tab *Tabs(int *n) {
                &S().render_scale, kScales, ScaleFits),
           Pick("Anti-aliasing", "Smooths jagged edges.", &S().antialiasing, kAntiAliasing, AaFits),
           Pick("Texture filtering", "Sharper snow and tracks at an angle. Costs next to nothing.", &S().anisotropy,
-               kAniso)},
-         3},
+               kAniso),
+          Pick("HD textures",
+               "Draws texture packs put in the textures folder, next to your saves (userdata\\textures). "
+               "Applies after a restart.",
+               &S().hd_textures, kOffOn),
+          Pick("Dump textures",
+               "For making packs: every texture the game shows is saved once as a PNG in textures-dump, next "
+               "to your saves, named the way a pack needs it.",
+               &S().dump_textures, kOffOn)},
+         5},
         {"Audio", {Item{"Volume", "All of the game's sound and music.", &S().volume, nullptr, 0, nullptr}}, 1},
         {"Controls",
          {Pick("Vibration", "The controller rumbles when the game asks for it.", &S().vibration, kOffOn),
@@ -814,5 +823,6 @@ extern "C" void ssx3_menu_install(void (*quit)(void)) {
     g_vsync_start = g_ssx3_settings.vsync;
     g_widescreen_start = g_ssx3_settings.widescreen;
     g_interp_start = g_ssx3_settings.interpolation;
+    g_hdtex_start = g_ssx3_settings.hd_textures;
     nv2a_vk_set_overlay(&kOverlay);
 }

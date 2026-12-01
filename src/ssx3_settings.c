@@ -10,6 +10,7 @@
 #include "apu_xaudio2.h"
 
 void xbox_InputSetRumble(int on);   /* toolkit usb/ohci.c */
+void ssx3_hdtex_apply(void);        /* ssx3_hdtex.cpp */
 
 Ssx3Settings g_ssx3_settings;
 
@@ -36,6 +37,8 @@ static const struct {
     { "cheat_max_super_uber", &g_ssx3_settings.cheat_super_uber, 0, 1 },
     { "cheat_infinite_money", &g_ssx3_settings.cheat_money, 0, 1 },
     { "cheat_unlock_all", &g_ssx3_settings.cheat_unlock, 0, 1 },
+    { "hd_textures", &g_ssx3_settings.hd_textures, 0, 1 },
+    { "dump_textures", &g_ssx3_settings.dump_textures, 0, 1 },
     { "controls_ps2", &g_ssx3_settings.controls_ps2, 0, 1 },
     { "volume",       &g_ssx3_settings.volume,       0, 100 },
     { "vibration",    &g_ssx3_settings.vibration,    0, 1 },
@@ -78,6 +81,7 @@ void ssx3_settings_load(void)
     g_ssx3_settings.vsync = 1;
     g_ssx3_settings.volume = 100;
     g_ssx3_settings.vibration = 1;
+    g_ssx3_settings.hd_textures = 1;
 
     ini_path(path, MAX_PATH);
     if (_wfopen_s(&f, path, L"r") || !f)
@@ -134,6 +138,7 @@ void ssx3_settings_apply(int at_startup)
     nv2a_vk_set_present_pace(60);     /* the game's frame clock: 60 a second, in whole ms */
     xa2_set_volume((float)s->volume / 100.0f);
     xbox_InputSetRumble(s->vibration);
+    ssx3_hdtex_apply();
     if (at_startup) {
         if (!getenv("RECOMP_VSYNC") && !s->vsync)
             _putenv_s("RECOMP_VSYNC", "0");

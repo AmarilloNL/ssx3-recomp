@@ -956,6 +956,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
                 save_dir = save;
         }
         xbox_path_init(YOUR_GAME_DIR, save_dir);
+        if (have) {
+            extern void ssx3_hdtex_init(const wchar_t *user_dir);
+            ssx3_hdtex_init(dir);   /* HD texture packs in <saves>\textures */
+        }
     }
 
     /* Step 5: Initialize kernel bridge (thunk table in Xbox memory) */

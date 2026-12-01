@@ -23,6 +23,8 @@ typedef struct {
     int cheat_uber, cheat_super_uber;   /* 1: player 1's uber meter held at UBER / SUPER (F1 > Cheats) */
     int cheat_money;    /* 1: every rider's money held at 999,999 (F1 > Cheats) */
     int cheat_unlock;   /* 1: the game's unlock codes run every 5 s: riders, peaks, extras (F1 > Cheats) */
+    int hd_textures;    /* 1: texture packs from <saves>\textures drawn (restart) */
+    int dump_textures;  /* 1: every texture the game uses saved to <saves>\textures-dump */
     int controls_ps2;   /* 1: grabs on the four shoulder buttons, as on the PS2 (restart) */
     int volume;         /* 0..100 */
     int vibration;      /* 1: controller rumble on */

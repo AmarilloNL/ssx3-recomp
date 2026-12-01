@@ -3573,10 +3573,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..1eebf7d
+index 0000000..03a5d38
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8720 @@
+@@ -0,0 +1,8805 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -5207,7 +5207,8 @@ index 0000000..1eebf7d
 +typedef struct {
 +    uint32_t va, color, w, h, pitch, hash, bytes;
 +    uint32_t face;              /* cube map: bytes per face; 0 = 2D */
-+    uint32_t levels;            /* mip levels in the image */
++    uint32_t levels;            /* mip levels sampled (the title's) */
++    uint32_t iw, ih, il;        /* the image: size and mip levels (a replacement's own) */
 +    VkImage image; VkImageView view; VkDeviceMemory mem;
 +    TexMem tm;                  /* mem null: a range of a block (tex_mem_alloc) */
 +    VkFormat fmt;
@@ -5629,8 +5630,8 @@ index 0000000..1eebf7d
 +    rg.imageSubresource.mipLevel = level;
 +    rg.imageSubresource.baseArrayLayer = layer;
 +    rg.imageSubresource.layerCount = 1;
-+    rg.imageExtent.width = t->w >> level ? t->w >> level : 1;
-+    rg.imageExtent.height = t->h >> level ? t->h >> level : 1;
++    rg.imageExtent.width = t->iw >> level ? t->iw >> level : 1;
++    rg.imageExtent.height = t->ih >> level ? t->ih >> level : 1;
 +    rg.imageExtent.depth = 1;
 +    vkCmdCopyBufferToImage(s_cb, s_f->ring, t->image, VK_IMAGE_LAYOUT_GENERAL, 1, &rg);
 +}
@@ -5704,12 +5705,13 @@ index 0000000..1eebf7d
 +    return (n + 127) & ~127u;
 +}
 +
++static void tex_decode(uint32_t va, uint32_t color, uint32_t w, uint32_t h, uint32_t pitch, uint32_t *px);
++
 +/* One 2D image (layer 0) or cube face from guest memory at va. */
 +static void tex_fill(VkTex *t, uint32_t va, uint32_t layer)
 +{
 +    const uint8_t *mem = (const uint8_t *)xbox_GetMemoryOffset();
 +    uint32_t color = t->color, w = t->w, h = t->h, pitch = t->pitch, *px;
-+    Nv2aTexture nt;
 +    VkDeviceSize at;
 +    void *map;
 +
@@ -5735,6 +5737,17 @@ index 0000000..1eebf7d
 +    px = (uint32_t *)map;
 +    if (!px)
 +        return;
++    tex_decode(va, color, w, h, pitch, px);
++    tex_copy_from_ring(t, at, 0, layer, 0);
++}
++
++/* Level 0 at va as B8G8R8A8 into px (w * h), any format; magenta when it
++ * can't be decoded. */
++static void tex_decode(uint32_t va, uint32_t color, uint32_t w, uint32_t h, uint32_t pitch, uint32_t *px)
++{
++    const uint8_t *mem = (const uint8_t *)xbox_GetMemoryOffset();
++    Nv2aTexture nt;
++
 +    if (color == 0x06 || color == 0x07) {
 +        const uint32_t *src = (const uint32_t *)(mem + va);
 +        uint32_t x, y, fill = color == 0x07 ? 0xFF000000u : 0;
@@ -5760,7 +5773,41 @@ index 0000000..1eebf7d
 +                LOGE("texture 0x%08X format 0x%02X not decodable\n", va, color);
 +        }
 +    }
-+    tex_copy_from_ring(t, at, 0, layer, 0);
++}
++
++/* Texture replacement (nv2a_vk_set_texture_hooks). */
++static volatile nv2a_vk_tex_replace_fn s_tex_replace;
++static volatile nv2a_vk_tex_dump_fn s_tex_dump;
++
++void nv2a_vk_set_texture_hooks(nv2a_vk_tex_replace_fn replace, nv2a_vk_tex_dump_fn dump)
++{
++    s_tex_replace = replace;
++    s_tex_dump = dump;
++}
++
++/* A 2D texture's replacement key: level 0's bytes (and the palette), the
++ * format and size. Each 8-byte step is a bijection of the state, so two
++ * textures one word apart never share a key; fmix64 spreads it. */
++static uint64_t tex_key(uint32_t va, uint32_t color, uint32_t w, uint32_t h)
++{
++    const uint8_t *mem = (const uint8_t *)xbox_GetMemoryOffset();
++    uint64_t k = 14695981039346656037ull ^ ((uint64_t)color << 40 | (uint64_t)w << 20 | h), x;
++    uint32_t n = tex_bytes(color, w, h, 0), i, j;
++
++    for (j = 0; j < (color == 0x0B ? 2u : 1u); j++) {
++        const uint8_t *p = mem + (j ? s_palette_va : va);
++        if (j)
++            n = 1024;
++        for (i = 0; i + 8 <= n; i += 8) {
++            memcpy(&x, p + i, 8);
++            k = (k ^ x) * 1099511628211ull;
++        }
++        for (; i < n; i++)
++            k = (k ^ p[i]) * 1099511628211ull;
++    }
++    k ^= k >> 33; k *= 0xFF51AFD7ED558CCDull;
++    k ^= k >> 33; k *= 0xC4CEB9FE1A85EC53ull;
++    return k ^ (k >> 33);
 +}
 +
 +/* face: bytes per cube face (cube_face_bytes), 0 for a 2D texture;
@@ -5772,7 +5819,11 @@ index 0000000..1eebf7d
 +    uint32_t i, hash;
 +    uint64_t pstamp;
 +    VkFormat fmt = VK_FORMAT_B8G8R8A8_UNORM;
-+    uint32_t layers = face ? 6 : 1, f, size;
++    uint32_t layers = face ? 6 : 1, f, size, iw = w, ih = h, il = levels;
++    uint32_t *rep = NULL;
++    uint64_t key = 0;
++    nv2a_vk_tex_replace_fn replace = s_tex_replace;
++    nv2a_vk_tex_dump_fn dump = s_tex_dump;
 +
 +    for (i = s_tex_head[tex_bucket(va, color, w, h)]; i; i = s_tex_next[i - 1]) {
 +        VkTex *c = &s_tex[i - 1];
@@ -5819,7 +5870,27 @@ index 0000000..1eebf7d
 +    if (s_have_bc && color == 0x0C) fmt = VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
 +    if (s_have_bc && color == 0x0E) fmt = VK_FORMAT_BC2_UNORM_BLOCK;
 +    if (s_have_bc && color == 0x0F) fmt = VK_FORMAT_BC3_UNORM_BLOCK;
-+    if (t && (t->fmt != fmt || t->pitch != pitch || t->levels != levels)) {
++    if ((replace || dump) && !pitch && !face) {
++        /* HD textures: a 2D texture the port has a picture for is drawn with
++         * that (any size: texcoords are normalised), mip levels built from it */
++        key = tex_key(va, color, w, h);
++        if (replace && (rep = replace(key, &iw, &ih)) != NULL) {
++            if (!iw || !ih || iw > 4096 || ih > 4096 || (uint64_t)iw * ih * 4 > (32u << 20)) {
++                static unsigned big;
++                if (big++ < 8)
++                    LOGE("replacement for texture %016llX is %ux%u: too big (4096 a side, 32 MB)\n",
++                         (unsigned long long)key, iw, ih);
++                free(rep);
++                rep = NULL;
++                iw = w;
++                ih = h;
++            } else {
++                fmt = VK_FORMAT_B8G8R8A8_UNORM;
++                il = levels > 1 ? full_levels(iw, ih) : 1;
++            }
++        }
++    }
++    if (t && (t->fmt != fmt || t->pitch != pitch || t->levels != levels || t->iw != iw || t->ih != ih)) {
 +        tex_free(t);
 +        t = NULL;
 +    }
@@ -5833,10 +5904,10 @@ index 0000000..1eebf7d
 +        if (t->image)
 +            tex_free(t);
 +        t->va = va; t->color = color; t->w = w; t->h = h; t->pitch = pitch; t->fmt = fmt;
-+        t->face = face; t->levels = levels;
++        t->face = face; t->levels = levels; t->iw = iw; t->ih = ih; t->il = il;
 +        VT("texture %08X fmt %02X %ux%u pitch %u%s\n", va, color, w, h, pitch,
 +           face ? " cube" : "");
-+        if (!make_image_ml(w, h, layers, levels, fmt,
++        if (!make_image_ml(iw, ih, layers, il, fmt,
 +                           VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
 +                           VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
 +                           VK_IMAGE_ASPECT_COLOR_BIT, &t->image, &t->view, &t->mem, &t->tm)) {
@@ -5846,6 +5917,7 @@ index 0000000..1eebf7d
 +                     "(%u so far; %llu KB of textures held)\n", va, w, h, failed,
 +                     (unsigned long long)(s_tex_bytes >> 10));
 +            memset(t, 0, sizeof *t);
++            free(rep);
 +            return face ? s_dummy_cube_view : s_dummy_view;
 +        }
 +        tex_index_add(t);
@@ -5857,11 +5929,24 @@ index 0000000..1eebf7d
 +    t->pstamp = pstamp;
 +    t->used = t->checked = s_frame;
 +
-+    for (f = 0; f < layers; f++)
-+        tex_fill(t, va + f * face, f);
-+    if (fmt == VK_FORMAT_B8G8R8A8_UNORM && levels > 1)
-+        gen_mips(t->image, w, h, levels, layers);
-+    size = fmt != VK_FORMAT_B8G8R8A8_UNORM ? tex_bytes(color, w, h, 0) : w * h * 4;
++    if (rep) {
++        tex_upload(t, rep, iw * ih * 4, 0, 0, 0);
++        free(rep);
++    } else {
++        for (f = 0; f < layers; f++)
++            tex_fill(t, va + f * face, f);
++        if (key && dump) {
++            uint32_t *px = (uint32_t *)malloc((size_t)w * h * 4);
++            if (px) {
++                tex_decode(va, color, w, h, 0, px);
++                dump(key, color, w, h, px);
++                free(px);
++            }
++        }
++    }
++    if (fmt == VK_FORMAT_B8G8R8A8_UNORM && il > 1)
++        gen_mips(t->image, iw, ih, il, layers);
++    size = fmt != VK_FORMAT_B8G8R8A8_UNORM ? tex_bytes(color, w, h, 0) : iw * ih * 4;
 +    if (levels > 1)
 +        size += size / 3;                   /* the mip chain */
 +    tex_account(t, size * layers);
@@ -12299,10 +12384,10 @@ index 0000000..1eebf7d
 +}
 diff --git a/src/nv2a_vk/nv2a_vk.h b/src/nv2a_vk/nv2a_vk.h
 new file mode 100644
-index 0000000..6362cd3
+index 0000000..23a9672
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.h
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,220 @@
 +/* nv2a_vk.h -- Vulkan renderer for the pushbuffer executor (see nv2a_vk.c). */
 +#ifndef NV2A_VK_H
 +#define NV2A_VK_H
@@ -12507,6 +12592,20 @@ index 0000000..6362cd3
 +    int  (*active)(void);
 +} Nv2aVkOverlay;
 +void nv2a_vk_set_overlay(const Nv2aVkOverlay *overlay);
++
++/* Texture replacement (HD texture packs), for 2D textures in swizzled or DXT
++ * formats. key: a 64-bit hash of the texture's level 0 bytes, format and size
++ * (and palette), the same on every run and release of a title.
++ *   replace  B8G8R8A8 pixels to draw instead, malloc'd (the renderer frees
++ *            them), *w x *h any size up to 4096 a side and 32 MB; NULL: the
++ *            title's own. Mip levels are built from it.
++ *   dump     the texture as the title made it, decoded to B8G8R8A8, each time
++ *            it is uploaded (NULL: no decoding).
++ * Called on the render thread when a texture is uploaded. Either may be NULL;
++ * a change applies to the textures uploaded from then on. */
++typedef uint32_t *(*nv2a_vk_tex_replace_fn)(uint64_t key, uint32_t *w, uint32_t *h);
++typedef void (*nv2a_vk_tex_dump_fn)(uint64_t key, uint32_t color, uint32_t w, uint32_t h, const uint32_t *bgra);
++void nv2a_vk_set_texture_hooks(nv2a_vk_tex_replace_fn replace, nv2a_vk_tex_dump_fn dump);
 +
 +#endif
 diff --git a/src/nv2a_vk/range_alloc.c b/src/nv2a_vk/range_alloc.c
