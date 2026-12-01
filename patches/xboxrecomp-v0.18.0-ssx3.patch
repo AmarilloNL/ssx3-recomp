@@ -2750,10 +2750,10 @@ index 0000000..c185a12
 +#endif
 diff --git a/src/nv2a_gl/gl_vsh.c b/src/nv2a_gl/gl_vsh.c
 new file mode 100644
-index 0000000..e57a183
+index 0000000..44cf722
 --- /dev/null
 +++ b/src/nv2a_gl/gl_vsh.c
-@@ -0,0 +1,513 @@
+@@ -0,0 +1,534 @@
 +/*
 + * gl_vsh.c -- NV2A vertex microcode to GLSL.
 + *
@@ -3137,6 +3137,27 @@ index 0000000..e57a183
 +            memcpy(pre[dc] + v, mv, m);
 +            memcpy(pre[dc] + v + m, rest, a);
 +            memcpy(pre[dc] + v + m + a, clip, c + 1);
++            if (m) {
++                /* Frame interpolation: in view 1 (the frame between) v0 is halfway between location
++                 * 16 -- the frame before's position of a mesh the title moves itself -- and this
++                 * one's; (0,0,0,-12345) there means none (nv2a_vk.c upload_vertices). */
++                static const char from[] = "layout(location = 0) in vec4 v0;\n";
++                static const char to[] =
++                    "layout(location = 0) in vec4 i_v0;\n"
++                    "layout(location = 16) in vec4 i_v0p;\n"
++                    "vec4 nv2a_v0() { return gl_ViewIndex == 1 && i_v0p.w != -12345.0 ? mix(i_v0p, i_v0, 0.5) : i_v0; }\n"
++                    "#define v0 nv2a_v0()\n";
++                char *at = strstr(pre[dc], from), *np;
++                size_t len = strlen(pre[dc]);
++                if (at && (np = (char *)malloc(len - (sizeof from - 1) + (sizeof to - 1) + 1)) != NULL) {
++                    size_t head = (size_t)(at - pre[dc]);
++                    memcpy(np, pre[dc], head);
++                    memcpy(np + head, to, sizeof to - 1);
++                    memcpy(np + head + sizeof to - 1, at + sizeof from - 1, len - head - (sizeof from - 1) + 1);
++                    free(pre[dc]);
++                    pre[dc] = np;
++                }
++            }
 +        }
 +        return pre[dc];
 +    }
@@ -3573,10 +3594,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..14ed9be
+index 0000000..4e8c69e
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8933 @@
+@@ -0,0 +1,9042 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -6907,8 +6928,8 @@ index 0000000..14ed9be
 +        VK_DYNAMIC_STATE_STENCIL_OP, VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE,
 +        VK_DYNAMIC_STATE_DEPTH_BIAS,
 +    };
-+    VkVertexInputBindingDescription vb[NV2A_RAW_ATTRS];
-+    VkVertexInputAttributeDescription va[NV2A_RAW_ATTRS];
++    VkVertexInputBindingDescription vb[NV2A_RAW_ATTRS + 1];
++    VkVertexInputAttributeDescription va[NV2A_RAW_ATTRS + 1];
 +    VkPipeline pipe = VK_NULL_HANDLE;
 +    VkProg *p = &s_prog[k->prog];
 +    size_t kb = PIPE_KEY_BYTES;
@@ -6962,9 +6983,16 @@ index 0000000..14ed9be
 +            va[i].format = (VkFormat)k->vfmt[i];
 +            va[i].offset = 0;
 +        }
-+        vi.vertexBindingDescriptionCount = NV2A_RAW_ATTRS;
++        vb[i].binding = i;                      /* location 16: frame interpolation (upload_vertices) */
++        vb[i].stride = 0;
++        vb[i].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
++        va[i].location = i;
++        va[i].binding = i;
++        va[i].format = VK_FORMAT_R32G32B32A32_SFLOAT;
++        va[i].offset = 0;
++        vi.vertexBindingDescriptionCount = NV2A_RAW_ATTRS + 1;
 +        vi.pVertexBindingDescriptions = vb;
-+        vi.vertexAttributeDescriptionCount = NV2A_RAW_ATTRS;
++        vi.vertexAttributeDescriptionCount = NV2A_RAW_ATTRS + 1;
 +        vi.pVertexAttributeDescriptions = va;
 +        dy.dynamicStateCount = (uint32_t)(sizeof dyn_baked / sizeof dyn_baked[0]);
 +        dy.pDynamicStates = dyn_baked;
@@ -8676,6 +8704,12 @@ index 0000000..14ed9be
 +    return 1;
 +}
 +
++/* Frame interpolation, location 16 (gl_vsh.c's i_v0p): attribute 0 of the frame before for a mesh the
++ * title moves itself (interp_prepare), float4 per vertex -- view 1 draws it halfway -- or, for every
++ * other draw, one float4 (0,0,0,-12345) at stride 0: "none, use v0". */
++#define IPOS_NONE (-12345.0f)
++static const float *s_ip_prev;           /* NULL: none */
++
 +static int upload_vertices(const Nv2aRawBatch *b)
 +{
 +    VRun run[NV2A_RAW_ATTRS];
@@ -8686,10 +8720,10 @@ index 0000000..14ed9be
 +    VkDeviceSize bytes = 0, pack_at, const_at, at;
 +    VkFormat fmt[NV2A_RAW_ATTRS];
 +    uint8_t *dst;
-+    VkVertexInputBindingDescription2EXT bind[NV2A_RAW_ATTRS];
-+    VkVertexInputAttributeDescription2EXT attr[NV2A_RAW_ATTRS];
-+    VkBuffer bufs[NV2A_RAW_ATTRS];
-+    VkDeviceSize offs[NV2A_RAW_ATTRS];
++    VkVertexInputBindingDescription2EXT bind[NV2A_RAW_ATTRS + 1];
++    VkVertexInputAttributeDescription2EXT attr[NV2A_RAW_ATTRS + 1];
++    VkBuffer bufs[NV2A_RAW_ATTRS + 1];
++    VkDeviceSize offs[NV2A_RAW_ATTRS + 1], prev_at = 0;
 +    void *map;
 +
 +    if (!nv)
@@ -8726,7 +8760,11 @@ index 0000000..14ed9be
 +    pack_at = bytes;
 +    bytes += (VkDeviceSize)nv * np * 16;
 +    const_at = bytes;
-+    bytes += NV2A_RAW_ATTRS * 16;
++    bytes += (NV2A_RAW_ATTRS + 1) * 16;            /* + location 16's "none" */
++    if (s_ip_prev) {
++        prev_at = bytes;
++        bytes += (VkDeviceSize)nv * 16;
++    }
 +    at = ring_alloc(bytes, 16, &map);
 +    dst = (uint8_t *)map;
 +    if (!dst)
@@ -8759,6 +8797,12 @@ index 0000000..14ed9be
 +            }
 +    }
 +    memcpy(dst + const_at, b->attr_const, NV2A_RAW_ATTRS * 16);
++    {
++        const float none[4] = { 0.0f, 0.0f, 0.0f, IPOS_NONE };
++        memcpy(dst + const_at + NV2A_RAW_ATTRS * 16, none, 16);
++    }
++    if (s_ip_prev)
++        memcpy(dst + prev_at, s_ip_prev, (size_t)nv * 16);
 +
 +    for (a = 0; a < NV2A_RAW_ATTRS; a++) {
 +        memset(&bind[a], 0, sizeof bind[a]);
@@ -8793,27 +8837,42 @@ index 0000000..14ed9be
 +            offs[a] = at + const_at + a * 16;
 +        }
 +    }
++    memset(&bind[NV2A_RAW_ATTRS], 0, sizeof bind[0]);
++    memset(&attr[NV2A_RAW_ATTRS], 0, sizeof attr[0]);
++    bind[NV2A_RAW_ATTRS].sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_BINDING_DESCRIPTION_2_EXT;
++    bind[NV2A_RAW_ATTRS].binding = NV2A_RAW_ATTRS;
++    bind[NV2A_RAW_ATTRS].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
++    bind[NV2A_RAW_ATTRS].divisor = 1;
++    bind[NV2A_RAW_ATTRS].stride = s_ip_prev ? 16 : 0;
++    attr[NV2A_RAW_ATTRS].sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT;
++    attr[NV2A_RAW_ATTRS].location = NV2A_RAW_ATTRS;
++    attr[NV2A_RAW_ATTRS].binding = NV2A_RAW_ATTRS;
++    attr[NV2A_RAW_ATTRS].format = VK_FORMAT_R32G32B32A32_SFLOAT;
++    bufs[NV2A_RAW_ATTRS] = s_f->ring;
++    offs[NV2A_RAW_ATTRS] = s_ip_prev ? at + prev_at : at + const_at + NV2A_RAW_ATTRS * 16;
 +    if (s_baked_vi) {
 +        /* The formats are in the pipeline (vertex_formats, same choice as
 +         * above); only the strides go with the buffers. */
-+        VkDeviceSize strides[NV2A_RAW_ATTRS];
-+        for (a = 0; a < NV2A_RAW_ATTRS; a++)
++        VkDeviceSize strides[NV2A_RAW_ATTRS + 1];
++        for (a = 0; a <= NV2A_RAW_ATTRS; a++)
 +            strides[a] = bind[a].stride;
 +        p_bind_vb2(s_cb, 0, NV2A_RAW_ATTRS / 2, bufs, offs, NULL, strides);
 +        p_bind_vb2(s_cb, NV2A_RAW_ATTRS / 2, NV2A_RAW_ATTRS - NV2A_RAW_ATTRS / 2,
 +                   bufs + NV2A_RAW_ATTRS / 2, offs + NV2A_RAW_ATTRS / 2, NULL, strides + NV2A_RAW_ATTRS / 2);
++        p_bind_vb2(s_cb, NV2A_RAW_ATTRS, 1, bufs + NV2A_RAW_ATTRS, offs + NV2A_RAW_ATTRS, NULL,
++                   strides + NV2A_RAW_ATTRS);
 +        return 1;
 +    }
 +    {
 +        /* Vertex input is dynamic state: re-send it only when it changed
 +         * (or the command buffer is new) -- consecutive draws of a mesh type
 +         * repeat it, and NVK re-validates all 16 bindings each time. */
-+        static VkVertexInputBindingDescription2EXT last_bind[NV2A_RAW_ATTRS];
-+        static VkVertexInputAttributeDescription2EXT last_attr[NV2A_RAW_ATTRS];
++        static VkVertexInputBindingDescription2EXT last_bind[NV2A_RAW_ATTRS + 1];
++        static VkVertexInputAttributeDescription2EXT last_attr[NV2A_RAW_ATTRS + 1];
 +        static uint32_t last_gen;
 +        if (last_gen != s_cb_gen || memcmp(bind, last_bind, sizeof bind)
 +            || memcmp(attr, last_attr, sizeof attr)) {
-+            p_vertex_input(s_cb, NV2A_RAW_ATTRS, bind, NV2A_RAW_ATTRS, attr);
++            p_vertex_input(s_cb, NV2A_RAW_ATTRS + 1, bind, NV2A_RAW_ATTRS + 1, attr);
 +            memcpy(last_bind, bind, sizeof bind);
 +            memcpy(last_attr, attr, sizeof attr);
 +            last_gen = s_cb_gen;
@@ -8825,6 +8884,7 @@ index 0000000..14ed9be
 +    vkCmdBindVertexBuffers(s_cb, 0, NV2A_RAW_ATTRS / 2, bufs, offs);
 +    vkCmdBindVertexBuffers(s_cb, NV2A_RAW_ATTRS / 2, NV2A_RAW_ATTRS - NV2A_RAW_ATTRS / 2,
 +                           bufs + NV2A_RAW_ATTRS / 2, offs + NV2A_RAW_ATTRS / 2);
++    vkCmdBindVertexBuffers(s_cb, NV2A_RAW_ATTRS, 1, bufs + NV2A_RAW_ATTRS, offs + NV2A_RAW_ATTRS);
 +    return 1;
 +}
 +
@@ -9033,6 +9093,7 @@ index 0000000..14ed9be
 +
 +/* One more instance of the held draw, when b is one; 0: draw it normally. */
 +static void interp_draw(const Nv2aRawBatch *b, uint32_t n, float (*out)[4], float (*mid)[4]);   /* frame interpolation, below */
++static void interp_prepare(const Nv2aRawBatch *b, uint32_t n);
 +
 +static int pend_append(const Nv2aRawBatch *b, int changed)
 +{
@@ -9050,6 +9111,7 @@ index 0000000..14ed9be
 +    at = ring_alloc(VK_CONST_SIZE, s_ubo_align, &map);
 +    if (!map)
 +        return 0;
++    interp_prepare(b, s_pend.n);
 +    interp_draw(b, s_pend.n, (float (*)[4])map, NULL);   /* b->vp_consts (no instancing while s_interp) */
 +    s_pend.count++;
 +    s_st_inst++;
@@ -9064,13 +9126,20 @@ index 0000000..14ed9be
 + *   RECOMP_INTERP_TEST=f   draw every frame with its constants blended f of the way back to the frame
 + *                          before (0.5: halfway), to see that pairing and blending hold */
 +#define IDRAW_MAX 4096
-+typedef struct { uint64_t key; uint32_t vhash, chash; float c[192][4]; } IDraw;
++typedef struct { uint64_t key; uint32_t vhash, chash, pos, npos; float c[192][4]; } IDraw;
++/* Attribute 0 of the meshes the title moves itself, as float4, by frame (pos/npos: where in that
++ * frame's store, how many vertices): view 1 draws such a mesh halfway between its two positions. */
++static float *s_ipos[2];
++static uint32_t s_ipos_n[2], s_ipos_cap[2];
++#define IPOS_MAX (4u << 20)                  /* floats a frame: 4 MB of float4 positions at most */
++/* interp_prepare's result for the draw in progress (interp_draw) */
++static struct { uint64_t key; uint32_t vh, ch; int ok; } s_ipd;
 +static IDraw *s_idraw[2];
 +static int s_idraw_n[2], s_idraw_cur, s_istat = -1;
 +static float s_itest;
 +static int16_t s_islot[IDRAW_MAX * 2];          /* the frame before's draws by key */
 +static uint8_t s_iused[IDRAW_MAX];
-+static uint64_t s_is_draws, s_is_paired, s_is_moved, s_is_frames, s_is_cut, s_is_dyn;
++static uint64_t s_is_draws, s_is_paired, s_is_moved, s_is_frames, s_is_cut, s_is_dyn, s_is_vblend;
 +static uint64_t s_is_change[8];      /* pairs by how much their c0..c31 changed: <1% <2% <5% <10% <20% <35% <60% more */
 +static float s_icut = -1.0f;         /* RECOMP_INTERP_CUT: a pair changed more than this (of its size) jumped */
 +/* A camera cut is the frame's, not a draw's: deciding it per draw split objects (a rider mid-jump: some
@@ -9227,21 +9296,73 @@ index 0000000..14ed9be
 +
 +/* Note a draw (its constants as the title set them). out: the constants to draw with; mid (s_interp):
 + * those of the frame between this one and the one before (this one's if it pairs with none). */
++static const IDraw *s_ipair;              /* interp_prepare: the draw in progress's pair */
++
++/* Before the draw's upload: its pair, and for a mesh the title moved itself whose positions the frame
++ * before kept, those (s_ip_prev, location 16). */
++static void interp_prepare(const Nv2aRawBatch *b, uint32_t n)
++{
++    const IDraw *p;
++    s_ip_prev = NULL;
++    s_ipair = NULL;
++    s_ipd.ok = 0;
++    if (!interp_on())
++        return;
++    s_ipd.key = interp_key(b, n);
++    s_ipd.vh = interp_vhash(b);
++    s_ipd.ch = interp_chash(b->vp_consts);
++    s_ipair = p = interp_pair(s_ipd.key, b->vp_consts, s_ipd.ch);
++    s_ipd.ok = 1;
++    if (s_interp && p && p->vhash != s_ipd.vh && p->npos && p->npos == b->vertex_count)
++        s_ip_prev = s_ipos[s_idraw_cur ^ 1] + p->pos;
++}
++
++/* This draw's attribute 0 into this frame's store, for the next frame's in-between one. */
++static void interp_keep_positions(const Nv2aRawBatch *b, IDraw *d)
++{
++    uint32_t nv = b->vertex_count, v, cur = (uint32_t)s_idraw_cur;
++    float *o;
++    d->npos = 0;
++    if (!(b->attr_present & 1u) || !nv || s_ipos_n[cur] + nv * 4 > IPOS_MAX)
++        return;
++    if (s_ipos_n[cur] + nv * 4 > s_ipos_cap[cur]) {
++        uint32_t cap = s_ipos_cap[cur] ? s_ipos_cap[cur] : 65536;
++        float *g;
++        while (cap < s_ipos_n[cur] + nv * 4) cap *= 2;
++        if (cap > IPOS_MAX) cap = IPOS_MAX;
++        if (!(g = (float *)realloc(s_ipos[cur], (size_t)cap * sizeof(float))))
++            return;
++        s_ipos[cur] = g;
++        s_ipos_cap[cur] = cap;
++    }
++    o = s_ipos[cur] + s_ipos_n[cur];
++    for (v = 0; v < nv; v++, o += 4) {
++        if (b->attr_direct & 1u)
++            attr_to_float4(b, 0, v, o);
++        else
++            memcpy(o, b->attrs + (size_t)v * NV2A_RAW_ATTRS * 4, 16);
++    }
++    d->pos = s_ipos_n[cur];
++    d->npos = nv;
++    s_ipos_n[cur] += nv * 4;
++}
++
 +static void interp_draw(const Nv2aRawBatch *b, uint32_t n, float (*out)[4], float (*mid)[4])
 +{
 +    IDraw *d;
 +    const IDraw *p;
 +    uint64_t key;
 +    uint32_t vh, ch;
++    (void)n;
 +    memcpy(out, b->vp_consts, VK_CONST_SIZE);
 +    if (mid)
 +        memcpy(mid, b->vp_consts, VK_CONST_SIZE);
-+    if (!interp_on())
++    if (!interp_on() || !s_ipd.ok)
 +        return;
-+    key = interp_key(b, n);
-+    vh = interp_vhash(b);
-+    ch = interp_chash(b->vp_consts);
-+    p = interp_pair(key, b->vp_consts, ch);
++    key = s_ipd.key;
++    vh = s_ipd.vh;
++    ch = s_ipd.ch;
++    p = s_ipair;
 +    s_is_draws++;
 +    if (p) {
 +        s_is_paired++;
@@ -9258,13 +9379,17 @@ index 0000000..14ed9be
 +            }
 +            while (k < 7 && ch >= edge[k]) k++;
 +            s_is_change[k]++;
-+            /* new positions (moved on the CPU): this frame's constants, so the mesh stays with
-+             * its camera -- blended, this frame's vertices under half the frame before's camera put
-+             * the rider out of place and too big */
-+            if (p->vhash == vh)
++            /* new positions (moved on the CPU): with the frame before's positions kept (location
++             * 16, drawn halfway by view 1) blended like any mesh; without, this frame's constants,
++             * so the mesh stays with its camera -- this frame's vertices under half the frame
++             * before's camera put the rider out of place and too big. Kept as this frame's: it
++             * showed the next pose early, a second rider in corners and tricks. */
++            if (p->vhash == vh || s_ip_prev) {
 +                interp_blend(mid, b->vp_consts, (const float (*)[4])p->c, 0.5f);
-+            else
++                s_is_vblend += p->vhash != vh;
++            } else {
 +                s_is_dyn++;
++            }
 +            {   /* RECOMP_INTERP_LOG=<frame>: every pair of that frame and the next two (test) */
 +                static long logf = -2;
 +                if (logf == -2) { const char *e = getenv("RECOMP_INTERP_LOG"); logf = e ? atol(e) : -1; }
@@ -9288,6 +9413,9 @@ index 0000000..14ed9be
 +        d->vhash = vh;
 +        d->chash = ch;
 +        memcpy(d->c, b->vp_consts, VK_CONST_SIZE);
++        d->npos = 0;
++        if (s_interp && p && p->vhash != vh)      /* moved by the title: keep its positions */
++            interp_keep_positions(b, d);
 +    }
 +}
 +
@@ -9306,13 +9434,13 @@ index 0000000..14ed9be
 +                s_is_paired ? 100.0 * (double)s_is_moved / (double)s_is_paired : 0.0,
 +                s_itest > 0.0f ? ", drawn blended (RECOMP_INTERP_TEST)" : "");
 +        if (s_interp)
-+            fprintf(stderr, "[INTERP]   pairs by change <1%%:%llu <2%%:%llu <5%%:%llu <10%%:%llu <20%%:%llu <35%%:%llu <60%%:%llu more:%llu; frames without an in-between one (cut): %llu; CPU-moved (not blended): %llu\n",
++            fprintf(stderr, "[INTERP]   pairs by change <1%%:%llu <2%%:%llu <5%%:%llu <10%%:%llu <20%%:%llu <35%%:%llu <60%%:%llu more:%llu; frames without an in-between one (cut): %llu; CPU-moved (not blended): %llu, blended by position: %llu\n",
 +                    (unsigned long long)s_is_change[0], (unsigned long long)s_is_change[1], (unsigned long long)s_is_change[2],
 +                    (unsigned long long)s_is_change[3], (unsigned long long)s_is_change[4], (unsigned long long)s_is_change[5],
 +                    (unsigned long long)s_is_change[6], (unsigned long long)s_is_change[7], (unsigned long long)s_is_cut,
-+                    (unsigned long long)s_is_dyn);
++                    (unsigned long long)s_is_dyn, (unsigned long long)s_is_vblend);
 +        memset(s_is_change, 0, sizeof s_is_change);
-+        s_is_draws = s_is_paired = s_is_moved = s_is_cut = s_is_dyn = 0;
++        s_is_draws = s_is_paired = s_is_moved = s_is_cut = s_is_dyn = s_is_vblend = 0;
 +    }
 +    /* this frame's draws become the frame before's */
 +    s_idraw_cur ^= 1;
@@ -9325,6 +9453,7 @@ index 0000000..14ed9be
 +        s_islot[h] = (int16_t)k;
 +    }
 +    s_idraw_n[s_idraw_cur] = 0;
++    s_ipos_n[s_idraw_cur] = 0;
 +}
 +
 +static void interp_real_tick(void);   /* below: a frame waiting for its present */
@@ -9650,6 +9779,7 @@ index 0000000..14ed9be
 +            ub[1].range = sizeof(FsBlock);
 +        }
 +    }
++    interp_prepare(b, n);                          /* the pair, and location 16 for the upload */
 +    {
 +        int ok = upload_vertices(b);
 +        s_sq_on = 0;                               /* the HUD squash was for this upload only */
