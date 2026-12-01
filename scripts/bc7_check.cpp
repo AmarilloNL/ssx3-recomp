@@ -1,7 +1,7 @@
 // Check of src/bc7.h on BC7 DDS files: every block of level 0 decoded, its alpha doubled
 // (bc7::DoubleAlpha), decoded again. Colour must stay the same, alpha must become
 // min(255, 2a) within the block's precision. With -dump, writes the first block's texels.
-//   clang-cl /O2 /EHsc /std:c++17 /I src tools\bc7-check\bc7_check.cpp /Fe:bc7_check.exe
+//   clang-cl /O2 /EHsc /std:c++17 /I src scripts\bc7_check.cpp /Fe:bc7_check.exe
 //   bc7_check.exe a.dds b.dds ...
 #include <cstdio>
 #include <cstdlib>
