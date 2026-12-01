@@ -206,6 +206,11 @@ const Tab *Tabs(int *n) {
         {"Audio", {Item{"Volume", "All of the game's sound and music.", &S().volume, nullptr, 0, nullptr}}, 1},
         {"Controls",
          {Pick("Vibration", "The controller rumbles when the game asks for it.", &S().vibration, kOffOn)}, 1},
+        {"Cheats",
+         {Pick("Unlimited boost",
+               "The boost never runs out: the game's own My Rules option, on in every event.",
+               &S().cheat_boost, kOffOn)},
+         1},
         {"Keyboard", {}, 0},
     };
     *n = int(std::size(tabs));

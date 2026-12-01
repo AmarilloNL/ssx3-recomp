@@ -18,3 +18,6 @@ void sub_00171410_enter(void) { ssx3_movie_present(); }
 
 /* the half-rate getter (sub_000CC8F0 sets the flag) */
 void sub_000A62F0_enter(void) { ssx3_half_rate(); }
+
+/* the rule flags (My Rules; bit 0 "Unlimited boost"; read by sub_00011B80..sub_00011BB0 and the rule checks) */
+const uint32_t ssx3_rule_flags = 0x00367FB4u;

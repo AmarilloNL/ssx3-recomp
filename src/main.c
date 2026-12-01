@@ -328,6 +328,29 @@ static int prof_hit_cmp(const void *a, const void *b)
     return (int)y->n - (int)x->n;
 }
 
+/* Cheats (F1 > Cheats), 10 times a second. Unlimited boost: the game's own rule (My Rules), its bit
+ * held on -- every rule check in every event sees it; turned off, the bit is cleared once. */
+static DWORD WINAPI cheats_thread(LPVOID param)
+{
+    int boost_was = 0;
+    (void)param;
+    for (;;) {
+        Sleep(100);
+        if (!g_xbox_mem_offset || !ssx3_rule_flags)
+            continue;
+        {
+            volatile uint32_t *rules = (volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + ssx3_rule_flags);
+            int boost = g_ssx3_settings.cheat_boost != 0;
+            if (boost && !(*rules & 1u))
+                *rules |= 1u;
+            else if (!boost && boost_was)
+                *rules &= ~1u;
+            boost_was = boost;
+        }
+    }
+    return 0;
+}
+
 static DWORD WINAPI profiler(LPVOID param)
 {
     enum { MAX_THREADS = 64, MAX_SAMPLES = 4 << 20 };
@@ -791,6 +814,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         }
     }
 
+    CreateThread(NULL, 0, cheats_thread, NULL, 0, NULL);
     {
         const char *p = getenv("SSX3_PROFILE");
         if (p && atoi(p) > 0)

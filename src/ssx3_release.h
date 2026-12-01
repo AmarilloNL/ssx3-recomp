@@ -18,4 +18,8 @@ void ssx3_block_on_time(void);           /* D3D BlockOnTime(fence, flags), befor
 void ssx3_movie_present(void);           /* the movie player's present, at its entry */
 void ssx3_half_rate(void);               /* the game's half-rate getter, at its entry */
 
+/* Cheats (F1 > Cheats): the game's rule flags (a dword of bits, read by its rule checks); bit 0 is
+ * My Rules' "Unlimited boost". */
+extern const uint32_t ssx3_rule_flags;
+
 #endif

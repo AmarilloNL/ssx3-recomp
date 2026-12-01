@@ -21,3 +21,6 @@ void sub_00171360_enter(void) { ssx3_movie_present(); }
 
 /* the half-rate getter (Europe 0x000A62F0; sub_000CC290 sets the flag) */
 void sub_000A62B0_enter(void) { ssx3_half_rate(); }
+
+/* the rule flags (Europe 0x00367FB4; read by sub_00011B80, the same code) */
+const uint32_t ssx3_rule_flags = 0x00339254u;
