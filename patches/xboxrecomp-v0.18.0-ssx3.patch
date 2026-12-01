@@ -3573,10 +3573,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..f345de2
+index 0000000..f7e1b99
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8613 @@
+@@ -0,0 +1,8617 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -11193,6 +11193,8 @@ index 0000000..f345de2
 +
 +    if (!s_interp || !s || s->layers != 2 || !s_drew_any || s_headless || s_boot_on)
 +        return 0;
++    if (s_overlay && s_overlay->active && s_overlay->active())
++        return 0;                          /* a menu over the game: drawn on the game's frames only */
 +    /* a display under 100 Hz shows no more frames than the game makes; with vsync two presents a
 +     * frame would halve the game (RECOMP_INTERP_ANY_HZ=1: present it anyway, test) */
 +    {
@@ -11237,6 +11239,8 @@ index 0000000..f345de2
 +    bl.dstOffsets[1].x = dx + dw; bl.dstOffsets[1].y = dy + dh; bl.dstOffsets[1].z = 1;
 +    vkCmdBlitImage(s_cb, s->image, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl,
 +                   VK_FILTER_LINEAR);
++    if (hud_on())
++        hud_draw(dst);                     /* the FPS counter on this frame too */
 +    b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 +    b.dstAccessMask = 0;
 +    b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -12192,10 +12196,10 @@ index 0000000..f345de2
 +}
 diff --git a/src/nv2a_vk/nv2a_vk.h b/src/nv2a_vk/nv2a_vk.h
 new file mode 100644
-index 0000000..02856f8
+index 0000000..6362cd3
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.h
-@@ -0,0 +1,202 @@
+@@ -0,0 +1,206 @@
 +/* nv2a_vk.h -- Vulkan renderer for the pushbuffer executor (see nv2a_vk.c). */
 +#ifndef NV2A_VK_H
 +#define NV2A_VK_H
@@ -12385,7 +12389,10 @@ index 0000000..02856f8
 + *   draw   per presented frame: cmd is the frame's VkCommandBuffer, view the
 + *          swapchain image's VkImageView in COLOR_ATTACHMENT_OPTIMAL; the
 + *          overlay begins and ends its own (dynamic) rendering; nothing to
-+ *          draw is fine. Set before nv2a_vk_install. */
++ *          draw is fine. Set before nv2a_vk_install.
++ *   active optional: 1 while it draws something (a menu open). Frame
++ *          interpolation shows no in-between frames then: the overlay is
++ *          drawn once a game frame, and the frames between would lack it. */
 +typedef struct {
 +    void *instance, *physical_device, *device, *queue, *window;
 +    uint32_t queue_family, image_count, format, api_version;
@@ -12394,6 +12401,7 @@ index 0000000..02856f8
 +    void (*init)(const Nv2aVkOverlayInfo *info);
 +    int  (*event)(const void *sdl_event);
 +    void (*draw)(void *cmd, void *view, uint32_t width, uint32_t height);
++    int  (*active)(void);
 +} Nv2aVkOverlay;
 +void nv2a_vk_set_overlay(const Nv2aVkOverlay *overlay);
 +

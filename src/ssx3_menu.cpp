@@ -744,7 +744,9 @@ void OverlayDraw(void *cmd, void *view, uint32_t width, uint32_t height) {
     vkCmdEndRendering(cb);
 }
 
-const Nv2aVkOverlay kOverlay = {OverlayInit, OverlayEvent, OverlayDraw};
+int OverlayActive() { return g_open ? 1 : 0; }
+
+const Nv2aVkOverlay kOverlay = {OverlayInit, OverlayEvent, OverlayDraw, OverlayActive};
 
 }  // namespace
 
