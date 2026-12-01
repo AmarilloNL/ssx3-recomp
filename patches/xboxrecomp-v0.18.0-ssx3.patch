@@ -3573,10 +3573,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..03a5d38
+index 0000000..4b49120
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8805 @@
+@@ -0,0 +1,8835 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -5785,6 +5785,20 @@ index 0000000..03a5d38
 +    s_tex_dump = dump;
 +}
 +
++/* The texture tex_get is uploading, decoded on demand for the hooks. */
++static struct { uint32_t va, color, w, h; uint32_t *px; } s_tp;
++static const uint32_t *tex_pixels(void)
++{
++    if (!s_tp.px && (s_tp.px = (uint32_t *)malloc((size_t)s_tp.w * s_tp.h * 4)) != NULL)
++        tex_decode(s_tp.va, s_tp.color, s_tp.w, s_tp.h, 0, s_tp.px);
++    return s_tp.px;
++}
++
++static uint32_t bc7_bytes(uint32_t w, uint32_t h)
++{
++    return (w + 3) / 4 * ((h + 3) / 4) * 16;
++}
++
 +/* A 2D texture's replacement key: level 0's bytes (and the palette), the
 + * format and size. Each 8-byte step is a bijection of the state, so two
 + * textures one word apart never share a key; fmix64 spreads it. */
@@ -5820,7 +5834,8 @@ index 0000000..03a5d38
 +    uint64_t pstamp;
 +    VkFormat fmt = VK_FORMAT_B8G8R8A8_UNORM;
 +    uint32_t layers = face ? 6 : 1, f, size, iw = w, ih = h, il = levels;
-+    uint32_t *rep = NULL;
++    Nv2aVkTexPicture pic;
++    int rep = 0;
 +    uint64_t key = 0;
 +    nv2a_vk_tex_replace_fn replace = s_tex_replace;
 +    nv2a_vk_tex_dump_fn dump = s_tex_dump;
@@ -5872,21 +5887,26 @@ index 0000000..03a5d38
 +    if (s_have_bc && color == 0x0F) fmt = VK_FORMAT_BC3_UNORM_BLOCK;
 +    if ((replace || dump) && !pitch && !face) {
 +        /* HD textures: a 2D texture the port has a picture for is drawn with
-+         * that (any size: texcoords are normalised), mip levels built from it */
++         * that (any size: texcoords are normalised). B8G8R8A8 gets mip levels
++         * built from it, BC7 brings its own. */
 +        key = tex_key(va, color, w, h);
-+        if (replace && (rep = replace(key, &iw, &ih)) != NULL) {
-+            if (!iw || !ih || iw > 4096 || ih > 4096 || (uint64_t)iw * ih * 4 > (32u << 20)) {
-+                static unsigned big;
-+                if (big++ < 8)
-+                    LOGE("replacement for texture %016llX is %ux%u: too big (4096 a side, 32 MB)\n",
-+                         (unsigned long long)key, iw, ih);
-+                free(rep);
-+                rep = NULL;
-+                iw = w;
-+                ih = h;
++        s_tp.va = va; s_tp.color = color; s_tp.w = w; s_tp.h = h; s_tp.px = NULL;
++        memset(&pic, 0, sizeof pic);
++        if (replace && replace(key, color, w, h, tex_pixels, &pic)) {
++            if (!pic.data || !pic.w || !pic.h || pic.w > 4096 || pic.h > 4096
++                || (pic.bc7 ? !s_have_bc || !pic.levels : (uint64_t)pic.w * pic.h * 4 > (32u << 20))) {
++                static unsigned bad;
++                if (bad++ < 8)
++                    LOGE("replacement for texture %016llX (%ux%u%s) not usable: drawn as the title's own\n",
++                         (unsigned long long)key, pic.w, pic.h, pic.bc7 ? " BC7" : "");
++                free(pic.data);
 +            } else {
-+                fmt = VK_FORMAT_B8G8R8A8_UNORM;
-+                il = levels > 1 ? full_levels(iw, ih) : 1;
++                rep = 1;
++                iw = pic.w;
++                ih = pic.h;
++                fmt = pic.bc7 ? VK_FORMAT_BC7_UNORM_BLOCK : VK_FORMAT_B8G8R8A8_UNORM;
++                il = levels > 1 ? (pic.bc7 ? (pic.levels < full_levels(iw, ih) ? pic.levels : full_levels(iw, ih))
++                                           : full_levels(iw, ih)) : 1;
 +            }
 +        }
 +    }
@@ -5917,7 +5937,10 @@ index 0000000..03a5d38
 +                     "(%u so far; %llu KB of textures held)\n", va, w, h, failed,
 +                     (unsigned long long)(s_tex_bytes >> 10));
 +            memset(t, 0, sizeof *t);
-+            free(rep);
++            if (rep)
++                free(pic.data);
++            free(s_tp.px);
++            s_tp.px = NULL;
 +            return face ? s_dummy_cube_view : s_dummy_view;
 +        }
 +        tex_index_add(t);
@@ -5929,24 +5952,31 @@ index 0000000..03a5d38
 +    t->pstamp = pstamp;
 +    t->used = t->checked = s_frame;
 +
-+    if (rep) {
-+        tex_upload(t, rep, iw * ih * 4, 0, 0, 0);
-+        free(rep);
++    if (rep && pic.bc7) {
++        uint32_t l, lw = iw, lh = ih;
++        const uint8_t *d = (const uint8_t *)pic.data;
++        for (l = 0; l < il; l++) {
++            tex_upload(t, d, bc7_bytes(lw, lh), 0, 0, l);
++            d += bc7_bytes(lw, lh);
++            lw = lw > 1 ? lw / 2 : 1;
++            lh = lh > 1 ? lh / 2 : 1;
++        }
++        free(pic.data);
++    } else if (rep) {
++        tex_upload(t, pic.data, iw * ih * 4, 0, 0, 0);
++        free(pic.data);
 +    } else {
 +        for (f = 0; f < layers; f++)
 +            tex_fill(t, va + f * face, f);
-+        if (key && dump) {
-+            uint32_t *px = (uint32_t *)malloc((size_t)w * h * 4);
-+            if (px) {
-+                tex_decode(va, color, w, h, 0, px);
-+                dump(key, color, w, h, px);
-+                free(px);
-+            }
-+        }
++        if (key && dump && tex_pixels())
++            dump(key, color, w, h, s_tp.px);
 +    }
++    free(s_tp.px);
++    s_tp.px = NULL;
 +    if (fmt == VK_FORMAT_B8G8R8A8_UNORM && il > 1)
 +        gen_mips(t->image, iw, ih, il, layers);
-+    size = fmt != VK_FORMAT_B8G8R8A8_UNORM ? tex_bytes(color, w, h, 0) : iw * ih * 4;
++    size = fmt == VK_FORMAT_BC7_UNORM_BLOCK ? bc7_bytes(iw, ih)
++         : fmt != VK_FORMAT_B8G8R8A8_UNORM ? tex_bytes(color, w, h, 0) : iw * ih * 4;
 +    if (levels > 1)
 +        size += size / 3;                   /* the mip chain */
 +    tex_account(t, size * layers);
@@ -12384,10 +12414,10 @@ index 0000000..03a5d38
 +}
 diff --git a/src/nv2a_vk/nv2a_vk.h b/src/nv2a_vk/nv2a_vk.h
 new file mode 100644
-index 0000000..23a9672
+index 0000000..94735c3
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.h
-@@ -0,0 +1,220 @@
+@@ -0,0 +1,228 @@
 +/* nv2a_vk.h -- Vulkan renderer for the pushbuffer executor (see nv2a_vk.c). */
 +#ifndef NV2A_VK_H
 +#define NV2A_VK_H
@@ -12596,14 +12626,22 @@ index 0000000..23a9672
 +/* Texture replacement (HD texture packs), for 2D textures in swizzled or DXT
 + * formats. key: a 64-bit hash of the texture's level 0 bytes, format and size
 + * (and palette), the same on every run and release of a title.
-+ *   replace  B8G8R8A8 pixels to draw instead, malloc'd (the renderer frees
-+ *            them), *w x *h any size up to 4096 a side and 32 MB; NULL: the
-+ *            title's own. Mip levels are built from it.
++ *   replace  fills *out and returns 1 to draw a picture instead, 0 for the
++ *            title's own. pixels() gives the title's texture decoded to
++ *            B8G8R8A8 (w x h; decoded on the first call, valid until replace
++ *            returns), for a hook that recognises textures by their look.
 + *   dump     the texture as the title made it, decoded to B8G8R8A8, each time
 + *            it is uploaded (NULL: no decoding).
 + * Called on the render thread when a texture is uploaded. Either may be NULL;
 + * a change applies to the textures uploaded from then on. */
-+typedef uint32_t *(*nv2a_vk_tex_replace_fn)(uint64_t key, uint32_t *w, uint32_t *h);
++typedef struct {
++    uint32_t w, h;      /* up to 4096 a side */
++    uint32_t levels;    /* BC7: mip levels in data, level 0 first; B8G8R8A8: 1 (levels are built) */
++    int bc7;            /* 1: data is BC7 blocks (needs BC support; else the title's own is drawn) */
++    void *data;         /* malloc'd; the renderer frees it */
++} Nv2aVkTexPicture;
++typedef int (*nv2a_vk_tex_replace_fn)(uint64_t key, uint32_t color, uint32_t w, uint32_t h,
++                                      const uint32_t *(*pixels)(void), Nv2aVkTexPicture *out);
 +typedef void (*nv2a_vk_tex_dump_fn)(uint64_t key, uint32_t color, uint32_t w, uint32_t h, const uint32_t *bgra);
 +void nv2a_vk_set_texture_hooks(nv2a_vk_tex_replace_fn replace, nv2a_vk_tex_dump_fn dump);
 +

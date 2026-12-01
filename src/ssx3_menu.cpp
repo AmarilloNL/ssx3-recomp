@@ -194,7 +194,7 @@ const Tab *Tabs(int *n) {
                kAniso),
           Pick("HD textures",
                "Draws texture packs put in the textures folder, next to your saves (userdata\\textures). "
-               "Applies after a restart.",
+               "PCSX2 packs of the PS2 release work too. Applies after a restart.",
                &S().hd_textures, kOffOn),
           Pick("Dump textures",
                "For making packs: every texture the game shows is saved once as a PNG in textures-dump, next "

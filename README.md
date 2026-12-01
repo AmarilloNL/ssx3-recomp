@@ -36,7 +36,7 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🖥️ **Sharper picture** | Render at 1x to 4x the original 640 x 480, with FXAA, SMAA or MSAA and up to 16x texture filtering. |
 | 📐 **16:9 widescreen** | The game's own widescreen mode. Menus are stretched, as on a widescreen TV; movies stay 4:3. |
 | 🎮 **Controllers and keyboard** | Controllers with vibration, and the keyboard (its layout is in the settings menu). Optional PS2 layout: grabs on the four shoulder buttons. |
-| 🖼️ **HD texture packs** | Put a pack in `userdata\textures` and the game draws its pictures instead of its own. F1 can save the game's textures for making one. |
+| 🖼️ **HD texture packs** | Put a pack in `userdata\textures` and the game draws its pictures instead of its own, PCSX2 packs of the PS2 release included. F1 can save the game's textures for making one. |
 | 🧪 **Cheats** | F1 > Cheats: unlimited boost, max uber and super uber, max stats, all gear, infinite money, unlock all, no knockdowns, head start, fast recovery and Super AI. |
 | 🔊 **Sound** | The game's 5.1 mix, down to stereo on both speakers. |
 | ⚙️ **Settings menu** | F1 (or Back + Start) in the game. Every change is saved at once. |
@@ -111,6 +111,12 @@ Press **F1** (or **Back + Start** on a controller) in the game.
 
 **Playing with a pack:** put its files in `source\dist\SSX3\userdata\textures` (subfolders are
 fine) and start the game. **F1 > Graphics > HD textures** turns packs off and on (after a restart).
+
+**PCSX2 packs work too.** A texture pack made for the PS2 release in PCSX2 (a `replacements` folder
+of `.dds` files) can go in `textures` as it is. Its names are PS2 texture hashes, so the game finds
+each picture by its look instead: the first time a texture shows up it is compared with the pack,
+and the match is remembered in `textures\pcsx2-matches.txt`. Textures the Xbox release has of its
+own, and very small ones, keep their original look.
 
 **Making a pack:** turn on **F1 > Graphics > Dump textures** and play. Every texture the game shows
 is saved once to `userdata\textures-dump` as a PNG, named like `256x256_0C_1A2B3C4D5E6F7A8B.png`
