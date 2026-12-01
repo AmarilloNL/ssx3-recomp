@@ -24,6 +24,7 @@ static const struct {
     { "fps_counter",  &g_ssx3_settings.fps_counter,  0, 3 },
     { "vsync",        &g_ssx3_settings.vsync,        0, 1 },
     { "widescreen",   &g_ssx3_settings.widescreen,   0, 1 },
+    { "interpolation", &g_ssx3_settings.interpolation, 0, 1 },
     { "volume",       &g_ssx3_settings.volume,       0, 100 },
     { "vibration",    &g_ssx3_settings.vibration,    0, 1 },
     { "window_x",     &g_ssx3_settings.win_x,        -100000, 100000 },
@@ -124,6 +125,9 @@ void ssx3_settings_apply(int at_startup)
     if (at_startup) {
         if (!getenv("RECOMP_VSYNC") && !s->vsync)
             _putenv_s("RECOMP_VSYNC", "0");
+        /* frame interpolation: the renderer reads it when it makes the device */
+        if (!getenv("RECOMP_INTERP") && s->interpolation)
+            _putenv_s("RECOMP_INTERP", "1");
         /* Widescreen as the console's dashboard setting: the game draws its
          * 3D view for 16:9 and the window is 16:9. Menus and the HUD are 4:3
          * art, stretched as on a widescreen TV; movies are pillarboxed. */

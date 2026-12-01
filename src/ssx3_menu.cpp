@@ -139,13 +139,14 @@ void SetOpen(bool open) {
 }
 
 // The settings read only when the game starts, as it started with them.
-int g_vsync_start = -1, g_widescreen_start = -1;
+int g_vsync_start = -1, g_widescreen_start = -1, g_interp_start = -1;
 
 void Changed() {
     ssx3_settings_apply(0);
     ssx3_settings_save();
     g_restart_needed = g_ssx3_settings.vsync != g_vsync_start ||
-                       g_ssx3_settings.widescreen != g_widescreen_start;
+                       g_ssx3_settings.widescreen != g_widescreen_start ||
+                       g_ssx3_settings.interpolation != g_interp_start;
 }
 
 ImU32 Col(const ImVec4 &c, float alpha = 1.0f) {
@@ -174,7 +175,7 @@ Item Pick(const char *label, const char *help, int *value, const Choice (&c)[N],
 
 struct Tab {
     const char *name;
-    Item items[4];
+    Item items[5];
     int count;
 };
 
@@ -189,8 +190,12 @@ const Tab *Tabs(int *n) {
                "Applies after a restart.",
                &S().widescreen, kAspect),
           Pick("VSync", "Waits for the screen's refresh: no tearing. Applies after a restart.", &S().vsync, kOffOn),
+          Pick("Frame interpolation",
+               "Draws a frame between each two the game makes, for screens of 100 Hz and more: smoother "
+               "motion, the game itself stays as it was. Applies after a restart.",
+               &S().interpolation, kOffOn),
           Pick("FPS counter", "Shown in the top-left corner.", &S().fps_counter, kFpsCounter)},
-         4},
+         5},
         {"Graphics",
          {Pick("Resolution", "How many pixels the game is drawn with. Sizes too big for this GPU are skipped.",
                &S().render_scale, kScales, ScaleFits),
@@ -732,5 +737,6 @@ extern "C" void ssx3_menu_install(void (*quit)(void)) {
     g_quit = quit;
     g_vsync_start = g_ssx3_settings.vsync;
     g_widescreen_start = g_ssx3_settings.widescreen;
+    g_interp_start = g_ssx3_settings.interpolation;
     nv2a_vk_set_overlay(&kOverlay);
 }
