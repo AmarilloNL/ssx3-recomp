@@ -328,6 +328,96 @@ static int prof_hit_cmp(const void *a, const void *b)
     return (int)y->n - (int)x->n;
 }
 
+/* F1 > Controls > PS2 grab buttons: the game reads its controls from data\config\input.map, a text
+ * file of expressions (Trick1 = X && !Y && !ShoulderR1 && !B; ...). With the option on it gets a copy
+ * of the player's own file with the grabs (tricks, uber grinds) on the four shoulder buttons as on the
+ * PS2 -- LB and RB (the Xbox's Black and White), LT and RT (its triggers, ShoulderL1 / ShoulderR1) --
+ * where X, Y, B and RT made them, handplant on B (Circle) and tweak on X (Square, boost on the ground
+ * as ever). Written next to ssx3.exe whenever the game opens it. */
+extern int (*g_xbox_path_redirect)(const char *xbox_path, wchar_t *host_path_buf, DWORD buf_size);
+BOOL xbox_translate_path(const char *xbox_path, wchar_t *host_path_buf, DWORD buf_size);
+
+static int ident_char(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
+
+/* One line of input.map in PS2 style into out (cap bytes). */
+static void ps2_line(const char *line, size_t len, char *out, size_t cap)
+{
+    static const char *const from[] = { "X", "Y", "ShoulderR1", "B", "ShoulderL1" };
+    static const char *const to[]   = { "White", "ShoulderL1", "Black", "ShoulderR1", "White" };
+    size_t i = 0, o = 0;
+    const char *p = line;
+    while (*p == ' ' || *p == '\t') p++;
+    if (!strncmp(p, "Handplant", 9) && !ident_char(p[9])) {
+        snprintf(out, cap, "Handplant\t\t= B;   // PS2 grab buttons: Circle\r\n");
+        return;
+    }
+    if (!strncmp(p, "Tweak", 5) && !ident_char(p[5])) {
+        snprintf(out, cap, "Tweak\t\t\t= X;   // PS2 grab buttons: Square\r\n");
+        return;
+    }
+    if (strncmp(p, "Trick", 5) && strncmp(p, "UberGrind", 9)) {
+        snprintf(out, cap, "%.*s", (int)len, line);
+        return;
+    }
+    while (i < len && o + 16 < cap) {
+        if (line[i] == '/' && i + 1 < len && line[i + 1] == '/') {   /* the comment as it is */
+            size_t n = len - i < cap - o - 1 ? len - i : cap - o - 1;
+            memcpy(out + o, line + i, n);
+            o += n;
+            break;
+        }
+        if (ident_char(line[i]) && (i == 0 || !ident_char(line[i - 1]))) {
+            size_t j = i, k;
+            while (j < len && ident_char(line[j])) j++;
+            for (k = 0; k < sizeof from / sizeof from[0]; k++)
+                if (j - i == strlen(from[k]) && !strncmp(line + i, from[k], j - i)
+                    && !(k == 4 && strncmp(p, "UberGrind", 9)))   /* ShoulderL1 only in the grind lines */
+                    break;
+            if (k < sizeof from / sizeof from[0]) {
+                o += (size_t)snprintf(out + o, cap - o, "%s", to[k]);
+            } else {
+                memcpy(out + o, line + i, j - i);
+                o += j - i;
+            }
+            i = j;
+            continue;
+        }
+        out[o++] = line[i++];
+    }
+    out[o] = 0;
+}
+
+static int ps2_controls_redirect(const char *xbox_path, wchar_t *host, DWORD size)
+{
+    static const char tail[] = "\\data\\config\\input.map";
+    size_t n = strlen(xbox_path), t = sizeof tail - 1;
+    wchar_t src[MAX_PATH], dst[MAX_PATH], *slash;
+    FILE *in, *out;
+    char line[1024], conv[2048];
+    if (!g_ssx3_settings.controls_ps2 || n < t || _stricmp(xbox_path + n - t, tail))
+        return 0;
+    if (!xbox_translate_path(xbox_path, src, MAX_PATH))
+        return 0;
+    if (!GetModuleFileNameW(NULL, dst, MAX_PATH) || !(slash = wcsrchr(dst, L'\\')))
+        return 0;
+    wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - dst), L"input-ps2.map");
+    if (_wfopen_s(&in, src, L"rb") || !in)
+        return 0;
+    if (_wfopen_s(&out, dst, L"wb") || !out) {
+        fclose(in);
+        return 0;
+    }
+    fprintf(out, "// SSX 3 port: the game's input.map with F1 > Controls > PS2 grab buttons\r\n");
+    while (fgets(line, sizeof line, in)) {
+        ps2_line(line, strlen(line), conv, sizeof conv);
+        fputs(conv, out);
+    }
+    fclose(in);
+    fclose(out);
+    wcscpy_s(host, size, dst);
+    return 1;
+}
+
 /* Cheats (F1 > Cheats), 10 times a second. Unlimited boost: the game's own rule (My Rules), its bit
  * held on -- every rule check in every event sees it; turned off, the bit is cleared once. */
 static DWORD WINAPI cheats_thread(LPVOID param)
@@ -815,6 +905,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     }
 
     CreateThread(NULL, 0, cheats_thread, NULL, 0, NULL);
+    g_xbox_path_redirect = ps2_controls_redirect;
     {
         const char *p = getenv("SSX3_PROFILE");
         if (p && atoi(p) > 0)

@@ -549,10 +549,23 @@ index 0000000..c787872
 +
 +#endif /* XBOX_FRAME_TIME_H */
 diff --git a/src/kernel/kernel.h b/src/kernel/kernel.h
-index c2616e8..b4a7000 100644
+index c2616e8..4fc827e 100644
 --- a/src/kernel/kernel.h
 +++ b/src/kernel/kernel.h
-@@ -1327,4 +1327,24 @@ int xbox_VblankAckHeld(void);
+@@ -572,6 +572,12 @@ BOOL xbox_translate_path(const char* xbox_path, xbox_host_char* host_path_buf, D
+  * do not. */
+ extern void (*g_xbox_path_hook)(const char *xbox_path);
+ 
++/* Optional: a project sets this to serve a guest path from another host file (a
++ * rewritten copy, say). Called after g_xbox_path_hook for the same paths; nonzero:
++ * host_path_buf holds the host path to use. It may call xbox_translate_path
++ * itself (for the file it replaces) -- the kernel does not call it again then. */
++extern int (*g_xbox_path_redirect)(const char *xbox_path, xbox_host_char *host_path_buf, DWORD buf_size);
++
+ /*
+  * Which tree a guest path lands in, from the same rule that translates it
+  * (after the title's own drive links). Prints nothing and creates nothing,
+@@ -1327,4 +1333,24 @@ int xbox_VblankAckHeld(void);
  }
  #endif
  
@@ -681,6 +694,37 @@ index b6e73e0..60834db 100644
 +        return v;
 +    }
 +}
+diff --git a/src/kernel/kernel_path.c b/src/kernel/kernel_path.c
+index b23dcb9..333685a 100644
+--- a/src/kernel/kernel_path.c
++++ b/src/kernel/kernel_path.c
+@@ -21,6 +21,8 @@
+ /* A project may set this to watch every guest path the kernel translates (for
+  * example to print who opened a file). NULL by default. */
+ void (*g_xbox_path_hook)(const char *xbox_path) = NULL;
++int (*g_xbox_path_redirect)(const char *xbox_path, xbox_host_char *host_path_buf, DWORD buf_size) = NULL;
++static __declspec(thread) int s_in_redirect;   /* g_xbox_path_redirect translating its own source */
+ 
+ /*
+  * Helper: check if an ANSI string starts with a prefix (case-insensitive).
+@@ -622,6 +624,17 @@ BOOL xbox_translate_path(const char* xbox_path, xbox_host_char* host_path_buf, D
+ translate:
+     if (g_xbox_path_hook)
+         g_xbox_path_hook(xbox_path);
++    if (g_xbox_path_redirect && !s_in_redirect) {
++        int r;
++        s_in_redirect = 1;
++        r = g_xbox_path_redirect(xbox_path, host_path_buf, buf_size);
++        s_in_redirect = 0;
++        if (r) {
++            fprintf(stderr, "  [PATH] %s -> %S (redirected)\n", xbox_path, host_path_buf);
++            fflush(stderr);
++            return TRUE;
++        }
++    }
+     fprintf(stderr, "  [PATH] %s\n", xbox_path);
+     fflush(stderr);
+     {
 diff --git a/src/kernel/kernel_xbox.c b/src/kernel/kernel_xbox.c
 index 41d8c21..9b027dc 100644
 --- a/src/kernel/kernel_xbox.c

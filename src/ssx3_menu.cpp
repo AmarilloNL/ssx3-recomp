@@ -205,7 +205,12 @@ const Tab *Tabs(int *n) {
          3},
         {"Audio", {Item{"Volume", "All of the game's sound and music.", &S().volume, nullptr, 0, nullptr}}, 1},
         {"Controls",
-         {Pick("Vibration", "The controller rumbles when the game asks for it.", &S().vibration, kOffOn)}, 1},
+         {Pick("Vibration", "The controller rumbles when the game asks for it.", &S().vibration, kOffOn),
+          Pick("PS2 grab buttons",
+               "Grabs on the four shoulder buttons (LB, LT, RB, RT) as on the PS2; handplant on B, tweak on X. "
+               "Applies after a restart.",
+               &S().controls_ps2, kOffOn)},
+         2},
         {"Cheats",
          {Pick("Unlimited boost",
                "The boost never runs out: the game's own My Rules option, on in every event.",

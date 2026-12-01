@@ -26,6 +26,7 @@ static const struct {
     { "widescreen",   &g_ssx3_settings.widescreen,   0, 1 },
     { "interpolation", &g_ssx3_settings.interpolation, 0, 1 },
     { "cheat_unlimited_boost", &g_ssx3_settings.cheat_boost, 0, 1 },
+    { "controls_ps2", &g_ssx3_settings.controls_ps2, 0, 1 },
     { "volume",       &g_ssx3_settings.volume,       0, 100 },
     { "vibration",    &g_ssx3_settings.vibration,    0, 1 },
     { "window_x",     &g_ssx3_settings.win_x,        -100000, 100000 },

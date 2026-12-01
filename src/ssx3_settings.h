@@ -17,6 +17,7 @@ typedef struct {
     int widescreen;     /* 1: 16:9, the console's widescreen setting (restart) */
     int interpolation;  /* 1: a frame drawn between each two, for 100 Hz+ screens (restart) */
     int cheat_boost;    /* 1: the game's own "Unlimited boost" rule held on (F1 > Cheats) */
+    int controls_ps2;   /* 1: grabs on the four shoulder buttons, as on the PS2 (restart) */
     int volume;         /* 0..100 */
     int vibration;      /* 1: controller rumble on */
     int win_x, win_y, win_w, win_h;   /* the windowed rectangle; w = 0: default */
