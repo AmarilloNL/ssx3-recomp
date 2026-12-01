@@ -3529,10 +3529,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..0a3dc7e
+index 0000000..f345de2
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8576 @@
+@@ -0,0 +1,8613 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -8911,7 +8911,23 @@ index 0000000..0a3dc7e
 +static float s_itest;
 +static int16_t s_islot[IDRAW_MAX * 2];          /* the frame before's draws by key */
 +static uint8_t s_iused[IDRAW_MAX];
-+static uint64_t s_is_draws, s_is_paired, s_is_moved, s_is_frames;
++static uint64_t s_is_draws, s_is_paired, s_is_moved, s_is_frames, s_is_cut;
++static uint64_t s_is_change[8];      /* pairs by how much their c0..c31 changed: <1% <2% <5% <10% <20% <35% <60% more */
++static float s_icut = -1.0f;         /* RECOMP_INTERP_CUT: a pair changed more than this (of its size) is a cut */
++
++/* How much a pair's transform constants (the title's c0..c31, raw 96..127) changed, of their size. */
++static float interp_change(const float (*a)[4], const float (*b)[4])
++{
++    float d = 0.0f, n = 0.0f;
++    int i, x;
++    for (i = 96; i < 128; i++)
++        for (x = 0; x < 4; x++) {
++            float u = a[i][x], v = b[i][x];
++            d += u > v ? u - v : v - u;
++            n += (u > 0 ? u : -u) + (v > 0 ? v : -v);
++        }
++    return n > 0.0f ? 2.0f * d / n : 0.0f;
++}
 +
 +static int interp_on(void)
 +{
@@ -8979,8 +8995,23 @@ index 0000000..0a3dc7e
 +    if (p) {
 +        s_is_paired++;
 +        s_is_moved += memcmp(p->c, b->vp_consts, VK_CONST_SIZE) != 0;
-+        if (mid)
-+            interp_blend(mid, b->vp_consts, (const float (*)[4])p->c, 0.5f);
++        if (mid) {
++            /* a camera cut / respawn: blending two unrelated views would put things where they
++             * never were -- the frame's own constants instead */
++            float ch = interp_change((const float (*)[4])p->c, b->vp_consts);
++            static const float edge[7] = { 0.01f, 0.02f, 0.05f, 0.10f, 0.20f, 0.35f, 0.60f };
++            int k = 0;
++            if (s_icut < 0.0f) {
++                const char *e = getenv("RECOMP_INTERP_CUT");
++                s_icut = e ? (float)atof(e) : 0.35f;
++            }
++            while (k < 7 && ch >= edge[k]) k++;
++            s_is_change[k]++;
++            if (ch <= s_icut)
++                interp_blend(mid, b->vp_consts, (const float (*)[4])p->c, 0.5f);
++            else
++                s_is_cut++;
++        }
 +        if (s_itest > 0.0f)
 +            interp_blend(out, b->vp_consts, (const float (*)[4])p->c, s_itest);
 +    }
@@ -9002,7 +9033,13 @@ index 0000000..0a3dc7e
 +                (double)s_is_draws / 300.0, 100.0 * (double)s_is_paired / (double)s_is_draws,
 +                s_is_paired ? 100.0 * (double)s_is_moved / (double)s_is_paired : 0.0,
 +                s_itest > 0.0f ? ", drawn blended (RECOMP_INTERP_TEST)" : "");
-+        s_is_draws = s_is_paired = s_is_moved = 0;
++        if (s_interp)
++            fprintf(stderr, "[INTERP]   pairs by change <1%%:%llu <2%%:%llu <5%%:%llu <10%%:%llu <20%%:%llu <35%%:%llu <60%%:%llu more:%llu; not blended (cut): %llu\n",
++                    (unsigned long long)s_is_change[0], (unsigned long long)s_is_change[1], (unsigned long long)s_is_change[2],
++                    (unsigned long long)s_is_change[3], (unsigned long long)s_is_change[4], (unsigned long long)s_is_change[5],
++                    (unsigned long long)s_is_change[6], (unsigned long long)s_is_change[7], (unsigned long long)s_is_cut);
++        memset(s_is_change, 0, sizeof s_is_change);
++        s_is_draws = s_is_paired = s_is_moved = s_is_cut = 0;
 +    }
 +    /* this frame's draws become the frame before's */
 +    s_idraw_cur ^= 1;
