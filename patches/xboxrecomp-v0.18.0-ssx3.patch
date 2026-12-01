@@ -3573,10 +3573,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..f7e1b99
+index 0000000..d24f752
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8617 @@
+@@ -0,0 +1,8632 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -8997,19 +8997,34 @@ index 0000000..f7e1b99
 +
 +static uint32_t interp_slot(uint64_t key) { return (uint32_t)(key ^ key >> 29) & (IDRAW_MAX * 2 - 1); }
 +
-+/* The frame before's draw this one pairs with (each pairs once), or NULL. */
-+static const IDraw *interp_pair(uint64_t key)
++static float interp_change(const float (*a)[4], const float (*b)[4]);
++
++/* The frame before's draw this one pairs with (each pairs once), or NULL. Draws that look alike (the
++ * same key: two matching limbs, a row of the same tree) pair with the one whose transform is nearest,
++ * not the first one: the title sorts them by distance, so their order changes from frame to frame,
++ * and pairing by order blended one part halfway towards another (a ghost of the rider, on and off). */
++static const IDraw *interp_pair(uint64_t key, const float (*c)[4])
 +{
 +    const IDraw *prev = s_idraw[s_idraw_cur ^ 1];
 +    uint32_t h;
++    int best = -1;
++    float best_ch = 0.0f;
 +    for (h = interp_slot(key); s_islot[h] >= 0; h = (h + 1) & (IDRAW_MAX * 2 - 1)) {
 +        int k = s_islot[h];
 +        if (prev[k].key == key && !s_iused[k]) {
-+            s_iused[k] = 1;
-+            return &prev[k];
++            float ch = interp_change((const float (*)[4])prev[k].c, c);
++            if (best < 0 || ch < best_ch) {
++                best = k;
++                best_ch = ch;
++                if (ch < 1e-4f)
++                    break;                 /* the same place: none nearer */
++            }
 +        }
 +    }
-+    return NULL;
++    if (best < 0)
++        return NULL;
++    s_iused[best] = 1;
++    return &prev[best];
 +}
 +
 +/* out[c][x] + (p[c][x] - out[c][x]) * f for all 192 registers, into to */
@@ -9034,7 +9049,7 @@ index 0000000..f7e1b99
 +    if (!interp_on())
 +        return;
 +    key = interp_key(b, n);
-+    p = interp_pair(key);
++    p = interp_pair(key, b->vp_consts);
 +    s_is_draws++;
 +    if (p) {
 +        s_is_paired++;
