@@ -30,6 +30,7 @@ void xbox_InputSetBlocked(int blocked);
 void xbox_InputKeysClear(void);
 void xbox_SetPresentWide(int wide);
 extern volatile long g_ssx3_movie_frames;   // recomp_manual.c
+extern volatile long g_ssx3_snap_req;       // main.c: SSX3_SNAP=1, F9 saves the game's memory
 
 // The menu's font, compiled in (CMakeLists.txt, from third_party/fonts).
 extern const unsigned char g_font_nunito_SemiBold[], g_font_nunito_ExtraBold[];
@@ -722,6 +723,11 @@ int OverlayEvent(const void *ev) {
     if (!g_ready) return 0;
     if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F1) {
         if (!e->key.repeat) SetOpen(!g_open);
+        return 1;
+    }
+    static const bool snap = getenv("SSX3_SNAP") != nullptr;
+    if (snap && e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F9) {
+        if (!e->key.repeat) g_ssx3_snap_req++;
         return 1;
     }
     // Controllers plugged in or out while the menu is closed: ImGui still

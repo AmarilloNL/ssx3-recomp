@@ -467,6 +467,44 @@ static DWORD WINAPI cheats_thread(LPVOID param)
     return 0;
 }
 
+/* Development: SSX3_SNAP=1, and F9 (ssx3_menu.cpp) saves the game's memory -- its 64 MB and the
+ * contiguous window (0x80000000 + P), mapped on its own -- as snaps\snap<n>.bin and snap<n>-c.bin next
+ * to the exe, with a beep: compared, they show where a value the player changed lives. */
+volatile long g_ssx3_snap_req;
+
+static DWORD WINAPI snap_thread(LPVOID param)
+{
+    long done = 0;
+    wchar_t dir[MAX_PATH], path[MAX_PATH], *slash;
+    (void)param;
+    GetModuleFileNameW(NULL, dir, MAX_PATH);
+    if ((slash = wcsrchr(dir, L'\\')))
+        slash[1] = 0;
+    wcscat_s(dir, MAX_PATH, L"snaps");
+    CreateDirectoryW(dir, NULL);
+    for (;;) {
+        FILE *f;
+        Sleep(50);
+        if (g_ssx3_snap_req == done)
+            continue;
+        done++;
+        swprintf_s(path, MAX_PATH, L"%s\\snap%ld.bin", dir, done);
+        if (!_wfopen_s(&f, path, L"wb") && f) {
+            fwrite((const void *)(uintptr_t)g_xbox_mem_offset, 1, 64u << 20, f);
+            fclose(f);
+        }
+        swprintf_s(path, MAX_PATH, L"%s\\snap%ld-c.bin", dir, done);
+        if (!_wfopen_s(&f, path, L"wb") && f) {
+            fwrite((const void *)((uintptr_t)g_xbox_mem_offset + 0x80000000u), 1, 64u << 20, f);
+            fclose(f);
+        }
+        fprintf(stderr, "[SNAP] snap%ld at t=%lu ms\n", done, (unsigned long)GetTickCount());
+        fflush(stderr);
+        MessageBeep(MB_OK);
+    }
+    return 0;
+}
+
 static DWORD WINAPI profiler(LPVOID param)
 {
     enum { MAX_THREADS = 64, MAX_SAMPLES = 4 << 20 };
@@ -931,6 +969,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     }
 
     CreateThread(NULL, 0, cheats_thread, NULL, 0, NULL);
+    if (getenv("SSX3_SNAP"))
+        CreateThread(NULL, 0, snap_thread, NULL, 0, NULL);
     g_xbox_path_redirect = ps2_controls_redirect;
     {
         const char *p = getenv("SSX3_PROFILE");
