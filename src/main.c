@@ -418,24 +418,42 @@ static int ps2_controls_redirect(const char *xbox_path, wchar_t *host, DWORD siz
     return 1;
 }
 
-/* Cheats (F1 > Cheats), 10 times a second. Unlimited boost: the game's own rule (My Rules), its bit
- * held on -- every rule check in every event sees it; turned off, the bit is cleared once. */
+/* Cheats (F1 > Cheats), 10 times a second. The rule ones are the game's own My Rules options and
+ * player 1's handicaps, held on -- every rule check in every event sees them; turned off, each is
+ * cleared once. Where they are, from the rule flags dword (the rules screen's setters, sub_0009A810
+ * and sub_0009B210): the global bits there, player 1's flag bits 0x18 below it, player 1's head
+ * start (0..4, the screen's most) 0x10 below it. */
+static const struct {
+    const int *on;
+    int at;            /* bytes from ssx3_rule_flags */
+    uint32_t mask;     /* bits held set; 0: the dword is a value, held at val */
+    uint32_t val;
+} kRuleCheats[] = {
+    { &g_ssx3_settings.cheat_boost,         0,     0x01u, 0 },   /* Unlimited boost */
+    { &g_ssx3_settings.cheat_no_knockdowns, 0,     0x20u, 0 },   /* No knockdowns */
+    { &g_ssx3_settings.cheat_super_ai,      0,     0x04u, 0 },   /* Super AI */
+    { &g_ssx3_settings.cheat_fast_recovery, -0x18, 0x01u, 0 },   /* player 1: fast recovery */
+    { &g_ssx3_settings.cheat_head_start,    -0x10, 0,     4 },   /* player 1: head start */
+};
+
 static DWORD WINAPI cheats_thread(LPVOID param)
 {
-    int boost_was = 0;
+    int was[sizeof kRuleCheats / sizeof kRuleCheats[0]] = {0};
+    size_t i;
     (void)param;
     for (;;) {
         Sleep(100);
         if (!g_xbox_mem_offset || !ssx3_rule_flags)
             continue;
-        {
-            volatile uint32_t *rules = (volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + ssx3_rule_flags);
-            int boost = g_ssx3_settings.cheat_boost != 0;
-            if (boost && !(*rules & 1u))
-                *rules |= 1u;
-            else if (!boost && boost_was)
-                *rules &= ~1u;
-            boost_was = boost;
+        for (i = 0; i < sizeof kRuleCheats / sizeof kRuleCheats[0]; i++) {
+            volatile uint32_t *w = (volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + ssx3_rule_flags + kRuleCheats[i].at);
+            int on = *kRuleCheats[i].on != 0;
+            uint32_t m = kRuleCheats[i].mask;
+            if (on)
+                *w = m ? (*w | m) : kRuleCheats[i].val;
+            else if (was[i])
+                *w = m ? (*w & ~m) : 0;
+            was[i] = on;
         }
         if (g_ssx3_settings.cheat_money && ssx3_money) {
             int r;

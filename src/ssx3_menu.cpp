@@ -163,7 +163,7 @@ Item Pick(const char *label, const char *help, int *value, const Choice (&c)[N],
 
 struct Tab {
     const char *name;
-    Item items[5];
+    Item items[7];
     int count;
 };
 
@@ -203,12 +203,19 @@ const Tab *Tabs(int *n) {
          {Pick("Unlimited boost",
                "The boost never runs out: the game's own My Rules option, on in every event.",
                &S().cheat_boost, kOffOn),
+          Pick("No knockdowns", "Nobody can be knocked down: not you, not the other riders.",
+               &S().cheat_no_knockdowns, kOffOn),
+          Pick("Head start", "You set off before the other riders, as the game's biggest head start.",
+               &S().cheat_head_start, kOffOn),
+          Pick("Fast recovery", "You get back up quicker after a fall.", &S().cheat_fast_recovery, kOffOn),
+          Pick("Super AI", "Not a help: the other riders race at the game's hardest level.", &S().cheat_super_ai,
+               kOffOn),
           Pick("Infinite money", "Every rider has $999,999, topped up as you spend it.", &S().cheat_money, kOffOn),
           Pick("Unlock all",
                "The game's own cheat codes: all secret riders, all peaks, music, trading cards, artwork and "
                "videos. Saved with your profile like any unlock, so they stay after turning this off.",
                &S().cheat_unlock, kOffOn)},
-         3},
+         7},
         {"Keyboard", {}, 0},
     };
     *n = int(std::size(tabs));
@@ -527,8 +534,21 @@ void DrawMenu() {
     const float x0 = L - 14.0f * s, x1 = R;
     if (tab.count == 0)
         DrawKeys(dl, L, R, wp.y + list_y + 8.0f * s, s);
-    for (int i = 0; i < tab.count; ++i) {
-        const float y = wp.y + list_y + i * kRowH * s;
+    // More rows than fit: the list scrolls with the chosen one; small arrows say there is more.
+    static int first[8];
+    int &top = first[g_tab];
+    top = std::clamp(top, std::max(0, sel - kListRows + 1), sel);
+    if (top > 0 || top + kListRows < tab.count) {
+        const float ax = x1 + 22.0f * s, ay0 = wp.y + list_y, ay1 = ay0 + kListRows * kRowH * s, a = 9.0f * s;
+        if (top > 0)
+            dl->AddTriangleFilled(ImVec2(ax - a, ay0 + a * 1.6f), ImVec2(ax + a, ay0 + a * 1.6f), ImVec2(ax, ay0),
+                                  Col(kInk));
+        if (top + kListRows < tab.count)
+            dl->AddTriangleFilled(ImVec2(ax - a, ay1 - a * 1.6f), ImVec2(ax + a, ay1 - a * 1.6f), ImVec2(ax, ay1),
+                                  Col(kInk));
+    }
+    for (int i = top; i < tab.count && i < top + kListRows; ++i) {
+        const float y = wp.y + list_y + (i - top) * kRowH * s;
         if (!g_confirm && MouseMoved() && Hover(ImVec2(x0, y), ImVec2(x1, y + kRowH * s))) sel = i;
         bool hl, hr;
         DrawItem(dl, tab.items[i], x0, x1, y, i == sel, s, &hl, &hr);
