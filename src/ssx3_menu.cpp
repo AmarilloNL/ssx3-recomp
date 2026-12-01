@@ -559,6 +559,16 @@ void DrawMenu() {
     // More rows than fit: the list scrolls with the chosen one; small arrows say there is more.
     static int first[8];
     int &top = first[g_tab];
+    // The mouse wheel scrolls the list a row a notch (a touchpad's fractions add up); the chosen line
+    // stays among the rows shown.
+    static float wheel;
+    if (!g_confirm && tab.count > kListRows && io.MouseWheel != 0.0f) {
+        wheel += io.MouseWheel;
+        const int rows = int(wheel);
+        wheel -= float(rows);
+        top = std::clamp(top - rows, 0, tab.count - kListRows);
+        sel = std::clamp(sel, top, top + kListRows - 1);
+    }
     top = std::clamp(top, std::max(0, sel - kListRows + 1), sel);
     if (top > 0 || top + kListRows < tab.count) {
         const float ax = x1 + 22.0f * s, ay0 = wp.y + list_y, ay1 = ay0 + kListRows * kRowH * s, a = 9.0f * s;
