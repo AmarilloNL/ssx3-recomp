@@ -110,6 +110,27 @@ Both stay in the install folder: saves in `source\dist\SSX3\userdata`, settings 
 - Very rarely, a race stays on **Loading...** (cause not found yet). Restarting the game helps.
 - Windows only for now.
 
+## 🗺️ To-do
+
+**Being worked on now**
+
+- [ ] **High refresh rates:** 120 Hz and up, as an option (today the game runs at 60)
+  - [x] Race clock and speed right at 120 Hz
+  - [ ] The time limit in Freestyle events (Slopestyle and the others)
+  - [ ] Jumps and aerials
+  - [ ] The USA release
+
+**Being looked into**
+
+- [ ] Menu art missing on some Intel integrated graphics ([#2](https://github.com/AmarilloNL/ssx3-recomp/issues/2))
+
+**Planned**
+
+- [ ] Smooth camera option
+- [ ] HD texture packs (replacement textures)
+- [ ] PS2 control scheme: the shoulder buttons as dedicated grab buttons
+- [ ] Cheat menu: infinite boost, infinite money, unlock everything and more
+
 ## 🛠️ Building from your disc (developers)
 
 Needs Windows, Visual Studio 2022 Build Tools, LLVM (clang-cl), the Vulkan SDK, SDL3 (in
