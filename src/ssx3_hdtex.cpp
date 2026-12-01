@@ -223,6 +223,19 @@ void MakeThumb(const uint8_t *rgba, uint32_t w, uint32_t h, int N, Thumb *t) {
 }
 
 // a against a rounded thumbnail (the index keeps the big ones as bytes)
+// Contrast: the spread of a thumbnail's brightness (RGBA, floats or bytes).
+template <typename T>
+float Contrast(const T *px, size_t n) {
+    double s = 0, q = 0;
+    for (size_t i = 0; i < n; i += 4) {
+        const double l = 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2];
+        s += l;
+        q += l * l;
+    }
+    const double m = s / double(n / 4);
+    return float(std::sqrt(std::max(0.0, q / double(n / 4) - m * m)));
+}
+
 float Dist(const Thumb &a, const std::vector<uint8_t> &b) {
     float s = 0;
     for (size_t i = 0; i < a.px.size(); i += 4)
@@ -298,9 +311,13 @@ int Match(uint32_t w, uint32_t h, const uint32_t *bgra) {
     const float best = close[0].first;
     int pick = -1;
     float pick_d = kAccept;
+    // A picture with far more contrast than the texture is not it, however close the average: a flat
+    // dark menu panel matched a few horns on black (2.0: right matches measured 1.0 at most, that 4.6).
+    const float xc = Contrast(b.px.data(), b.px.size()) + 4.0f;
     for (size_t k = 0; k < close.size() && k < 8 && close[k].first <= best + 3.0f; ++k) {
-        const float d = Dist(b, g_cands[close[k].second].t32);
-        if (d <= pick_d) { pick_d = d; pick = close[k].second; }
+        const std::vector<uint8_t> &t = g_cands[close[k].second].t32;
+        const float d = Dist(b, t);
+        if (d <= pick_d && Contrast(t.data(), t.size()) <= 2.0f * xc) { pick_d = d; pick = close[k].second; }
     }
     return pick;
 }
@@ -508,7 +525,8 @@ extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
             }
         }
     }
-    g_pack_sig = std::to_string(g_cands.size()) + " " + std::to_string(cand_bytes);
+    // "m2": the matcher (a change in how it decides starts the matches over)
+    g_pack_sig = "m2 " + std::to_string(g_cands.size()) + " " + std::to_string(cand_bytes);
     if (!g_cands.empty()) {
         LoadMatches();
         if (g_matched.empty())   // new or changed pack: matches start over
