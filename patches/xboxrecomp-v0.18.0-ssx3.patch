@@ -3594,10 +3594,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..4e8c69e
+index 0000000..af38c0e
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,9042 @@
+@@ -0,0 +1,9076 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -9242,6 +9242,7 @@ index 0000000..4e8c69e
 + * menu: ~1000 draws a frame, most of them the same key, and comparing each with each took 100 ms);
 + * the others are compared, the first IPAIR_CMP of them -- the rider's parts are far fewer. */
 +#define IPAIR_CMP 32
++#define IPAIR_NEAR 3
 +static const IDraw *interp_pair(uint64_t key, const float (*c)[4], uint32_t chash)
 +{
 +    const IDraw *prev = s_idraw[s_idraw_cur ^ 1];
@@ -9259,24 +9260,57 @@ index 0000000..4e8c69e
 +                cand[n++] = k;
 +        }
 +    }
-+    for (i = 0; i < n; i++) {
-+        float t = interp_change((const float (*)[4])prev[cand[i]].c, c);
-+        if (best < 0 || t < best_t) {
-+            best = cand[i];
-+            best_t = t;
-+        }
-+    }
-+    if (best < 0)
-+        return NULL;
-+    if (n > 1) {                            /* look-alikes: the nearest bones among the nearest transforms */
-+        best_d = interp_dist((const float (*)[4])prev[best].c, c);
++    /* Ranked first by a cheap key, the translations (w of the title's c0..c7): only the nearest
++     * IPAIR_NEAR, and whatever ties with them, get the full comparison -- a city of look-alikes
++     * (~12 a draw) compared in full each took 5 ms a frame and Metro City fell to 30 fps. Ties (a
++     * rider's parts share one transform) still go through it all. */
++    if (n > IPAIR_NEAR) {
++        float q[IPAIR_CMP], lim;
++        int j, m = 0, keep[IPAIR_CMP];
 +        for (i = 0; i < n; i++) {
-+            int k = cand[i];
-+            if (k != best && interp_change((const float (*)[4])prev[k].c, c) <= best_t + 0.001f) {
-+                float d = interp_dist((const float (*)[4])prev[k].c, c);
-+                if (d < best_d) {
-+                    best = k;
-+                    best_d = d;
++            const float (*pc)[4] = (const float (*)[4])prev[cand[i]].c;
++            float d = 0.0f;
++            for (j = 96; j < 104; j++)
++                d += pc[j][3] > c[j][3] ? pc[j][3] - c[j][3] : c[j][3] - pc[j][3];
++            q[i] = d;
++        }
++        {   /* the IPAIR_NEAR-th smallest key */
++            float sq[IPAIR_CMP];
++            memcpy(sq, q, sizeof(float) * (size_t)n);
++            for (i = 1; i < n; i++)
++                for (j = i; j > 0 && sq[j - 1] > sq[j]; j--) {
++                    float t = sq[j]; sq[j] = sq[j - 1]; sq[j - 1] = t;
++                }
++            lim = sq[IPAIR_NEAR - 1];
++            lim += 1e-5f * (1.0f + lim);
++        }
++        for (i = 0; i < n; i++)
++            if (q[i] <= lim)
++                keep[m++] = cand[i];
++        memcpy(cand, keep, sizeof(int) * (size_t)m);
++        n = m;
++    }
++    {
++        float tc[IPAIR_CMP];
++        for (i = 0; i < n; i++) {
++            tc[i] = interp_change((const float (*)[4])prev[cand[i]].c, c);
++            if (best < 0 || tc[i] < best_t) {
++                best = cand[i];
++                best_t = tc[i];
++            }
++        }
++        if (best < 0)
++            return NULL;
++        if (n > 1) {                        /* look-alikes: the nearest bones among the nearest transforms */
++            best_d = interp_dist((const float (*)[4])prev[best].c, c);
++            for (i = 0; i < n; i++) {
++                int k = cand[i];
++                if (k != best && tc[i] <= best_t + 0.001f) {
++                    float d = interp_dist((const float (*)[4])prev[k].c, c);
++                    if (d < best_d) {
++                        best = k;
++                        best_d = d;
++                    }
 +                }
 +            }
 +        }
