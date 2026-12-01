@@ -3573,10 +3573,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..4b49120
+index 0000000..58ba2ec
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8835 @@
+@@ -0,0 +1,8856 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -9064,7 +9064,7 @@ index 0000000..4b49120
 + *   RECOMP_INTERP_TEST=f   draw every frame with its constants blended f of the way back to the frame
 + *                          before (0.5: halfway), to see that pairing and blending hold */
 +#define IDRAW_MAX 4096
-+typedef struct { uint64_t key; uint32_t vhash; float c[192][4]; } IDraw;
++typedef struct { uint64_t key; uint32_t vhash, chash; float c[192][4]; } IDraw;
 +static IDraw *s_idraw[2];
 +static int s_idraw_n[2], s_idraw_cur, s_istat = -1;
 +static float s_itest;
@@ -9160,31 +9160,50 @@ index 0000000..4b49120
 + * is first the transform (the title's c0..c31): the rider is drawn for the camera and again for its
 + * shadow, the same bones under another transform, and the two blended gave a big misplaced rider.
 + * Among those with the nearest transform (a rider's parts share one), the nearest bones. */
-+static const IDraw *interp_pair(uint64_t key, const float (*c)[4])
++static uint32_t interp_chash(const float (*c)[4])
++{
++    const uint32_t *w = (const uint32_t *)c;
++    uint32_t h = 2166136261u, i;
++    for (i = 0; i < 192 * 4; i++)
++        h = (h ^ w[i]) * 16777619u;
++    return h;
++}
++
++/* chash: interp_chash(c). A look-alike whose constants did not change at all is taken at once (a
++ * menu: ~1000 draws a frame, most of them the same key, and comparing each with each took 100 ms);
++ * the others are compared, the first IPAIR_CMP of them -- the rider's parts are far fewer. */
++#define IPAIR_CMP 32
++static const IDraw *interp_pair(uint64_t key, const float (*c)[4], uint32_t chash)
 +{
 +    const IDraw *prev = s_idraw[s_idraw_cur ^ 1];
 +    uint32_t h;
-+    int best = -1, n = 0;
++    int best = -1, n = 0, cand[IPAIR_CMP], i;
 +    float best_t = 0.0f, best_d = 0.0f;
 +    for (h = interp_slot(key); s_islot[h] >= 0; h = (h + 1) & (IDRAW_MAX * 2 - 1)) {
 +        int k = s_islot[h];
 +        if (prev[k].key == key && !s_iused[k]) {
-+            float t = interp_change((const float (*)[4])prev[k].c, c);
-+            n++;
-+            if (best < 0 || t < best_t) {
-+                best = k;
-+                best_t = t;
++            if (prev[k].chash == chash && !memcmp(prev[k].c, c, VK_CONST_SIZE)) {
++                s_iused[k] = 1;
++                return &prev[k];
 +            }
++            if (n < IPAIR_CMP)
++                cand[n++] = k;
++        }
++    }
++    for (i = 0; i < n; i++) {
++        float t = interp_change((const float (*)[4])prev[cand[i]].c, c);
++        if (best < 0 || t < best_t) {
++            best = cand[i];
++            best_t = t;
 +        }
 +    }
 +    if (best < 0)
 +        return NULL;
 +    if (n > 1) {                            /* look-alikes: the nearest bones among the nearest transforms */
 +        best_d = interp_dist((const float (*)[4])prev[best].c, c);
-+        for (h = interp_slot(key); s_islot[h] >= 0; h = (h + 1) & (IDRAW_MAX * 2 - 1)) {
-+            int k = s_islot[h];
-+            if (k != best && prev[k].key == key && !s_iused[k]
-+                && interp_change((const float (*)[4])prev[k].c, c) <= best_t + 0.001f) {
++        for (i = 0; i < n; i++) {
++            int k = cand[i];
++            if (k != best && interp_change((const float (*)[4])prev[k].c, c) <= best_t + 0.001f) {
 +                float d = interp_dist((const float (*)[4])prev[k].c, c);
 +                if (d < best_d) {
 +                    best = k;
@@ -9213,7 +9232,7 @@ index 0000000..4b49120
 +    IDraw *d;
 +    const IDraw *p;
 +    uint64_t key;
-+    uint32_t vh;
++    uint32_t vh, ch;
 +    memcpy(out, b->vp_consts, VK_CONST_SIZE);
 +    if (mid)
 +        memcpy(mid, b->vp_consts, VK_CONST_SIZE);
@@ -9221,7 +9240,8 @@ index 0000000..4b49120
 +        return;
 +    key = interp_key(b, n);
 +    vh = interp_vhash(b);
-+    p = interp_pair(key, b->vp_consts);
++    ch = interp_chash(b->vp_consts);
++    p = interp_pair(key, b->vp_consts, ch);
 +    s_is_draws++;
 +    if (p) {
 +        s_is_paired++;
@@ -9266,6 +9286,7 @@ index 0000000..4b49120
 +        d = &s_idraw[s_idraw_cur][s_idraw_n[s_idraw_cur]++];
 +        d->key = key;
 +        d->vhash = vh;
++        d->chash = ch;
 +        memcpy(d->c, b->vp_consts, VK_CONST_SIZE);
 +    }
 +}

@@ -222,6 +222,15 @@ void MakeThumb(const uint8_t *rgba, uint32_t w, uint32_t h, int N, Thumb *t) {
         }
 }
 
+// a against a rounded thumbnail (the index keeps the big ones as bytes)
+float Dist(const Thumb &a, const std::vector<uint8_t> &b) {
+    float s = 0;
+    for (size_t i = 0; i < a.px.size(); i += 4)
+        s += std::fabs(a.px[i] - b[i]) + std::fabs(a.px[i + 1] - b[i + 1]) + std::fabs(a.px[i + 2] - b[i + 2]) +
+             0.5f * std::fabs(a.px[i + 3] - b[i + 3]);
+    return s / float(a.px.size() / 4) / 3.5f;
+}
+
 float Dist(const Thumb &a, const Thumb &b) {
     float s = 0;
     for (size_t i = 0; i < a.px.size(); i += 4)
@@ -233,37 +242,53 @@ float Dist(const Thumb &a, const Thumb &b) {
 struct Candidate {
     std::wstring path;
     uint32_t w, h;
-    Thumb t8, t32;   // t32: made when first needed
+    Thumb t8;
+    std::vector<uint8_t> t32;   // kBig x kBig RGBA, rounded
 };
 std::vector<Candidate> g_cands;
 std::unordered_map<uint64_t, int> g_matched;   // key -> candidate, -1 none
 std::wstring g_match_file;
 std::string g_pack_sig;
 
+// Appended as it goes; the file stays open (opening it for each line cost milliseconds).
 void RecordMatch(uint64_t key, int c) {
+    static FILE *f = _wfopen(g_match_file.c_str(), L"a, ccs=UTF-8");
     g_matched[key] = c;
-    if (FILE *f = _wfopen(g_match_file.c_str(), L"a, ccs=UTF-8")) {
-        if (c >= 0)
-            fwprintf(f, L"%016llX %ls\n", (unsigned long long)key,
-                     fs::path(g_cands[c].path).lexically_relative(g_pack_dir).wstring().c_str());
-        else
-            fwprintf(f, L"%016llX -\n", (unsigned long long)key);
-        fclose(f);
-    }
+    if (!f) return;
+    if (c >= 0)
+        fwprintf(f, L"%016llX %ls\n", (unsigned long long)key,
+                 fs::path(g_cands[c].path).lexically_relative(g_pack_dir).wstring().c_str());
+    else
+        fwprintf(f, L"%016llX -\n", (unsigned long long)key);
+    fflush(f);
 }
 
 int Match(uint32_t w, uint32_t h, const uint32_t *bgra) {
     if (w < 32 || h < 32 || !bgra) return -1;   // too little to tell textures apart
-    std::vector<uint8_t> rgba(size_t(w) * h * 4);
-    for (size_t i = 0; i < size_t(w) * h; ++i) {
-        const uint32_t p = bgra[i];
-        rgba[i * 4] = uint8_t(p >> 16);
-        rgba[i * 4 + 1] = uint8_t(p >> 8);
-        rgba[i * 4 + 2] = uint8_t(p);
-        rgba[i * 4 + 3] = uint8_t(p >> 24);
-    }
+    // the big thumbnail in one pass over the texture (w, h: powers of two, so kBig cells
+    // are whole blocks), the small one from it
     Thumb s, b;
-    MakeThumb(rgba.data(), w, h, kSmall, &s);
+    b.px.assign(size_t(kBig) * kBig * 4, 0.0f);
+    const uint32_t cw = w / kBig, ch = h / kBig;
+    for (uint32_t y = 0; y < h; ++y) {
+        const uint32_t *row = bgra + size_t(y) * w;
+        float *cells = &b.px[size_t(y / ch) * kBig * 4];
+        for (uint32_t x = 0; x < w; ++x) {
+            const uint32_t p = row[x];
+            float *o = cells + (x / cw) * 4;
+            o[0] += float(p >> 16 & 255);
+            o[1] += float(p >> 8 & 255);
+            o[2] += float(p & 255);
+            o[3] += float(p >> 24);
+        }
+    }
+    for (float &v : b.px) v /= float(cw * ch);
+    s.px.assign(size_t(kSmall) * kSmall * 4, 0.0f);
+    constexpr int r = kBig / kSmall;
+    for (int y = 0; y < kBig; ++y)
+        for (int x = 0; x < kBig; ++x)
+            for (int c = 0; c < 4; ++c)
+                s.px[(size_t(y / r) * kSmall + x / r) * 4 + c] += b.px[(size_t(y) * kBig + x) * 4 + c] / float(r * r);
     std::vector<std::pair<float, int>> close;
     for (int i = 0; i < int(g_cands.size()); ++i)
         if (uint64_t(g_cands[i].w) * h == uint64_t(g_cands[i].h) * w)   // same shape
@@ -271,18 +296,10 @@ int Match(uint32_t w, uint32_t h, const uint32_t *bgra) {
     if (close.empty()) return -1;
     std::sort(close.begin(), close.end());
     const float best = close[0].first;
-    MakeThumb(rgba.data(), w, h, kBig, &b);
     int pick = -1;
     float pick_d = kAccept;
     for (size_t k = 0; k < close.size() && k < 8 && close[k].first <= best + 3.0f; ++k) {
-        Candidate &c = g_cands[close[k].second];
-        if (c.t32.px.empty()) {
-            uint32_t lw, lh;
-            std::vector<uint8_t> px;
-            if (!DdsSmall(c.path, kBig, true, &lw, &lh, &px)) continue;
-            MakeThumb(px.data(), lw, lh, kBig, &c.t32);
-        }
-        const float d = Dist(b, c.t32);
+        const float d = Dist(b, g_cands[close[k].second].t32);
         if (d <= pick_d) { pick_d = d; pick = close[k].second; }
     }
     return pick;
@@ -327,9 +344,9 @@ int Replace(uint64_t key, uint32_t color, uint32_t w, uint32_t h, const uint32_t
     auto m = g_matched.find(key);
     const int c = m != g_matched.end() ? m->second : Match(w, h, pixels());
     if (m == g_matched.end()) RecordMatch(key, c);
-    if (c < 0) return 0;
-    if (Load(g_cands[c].path, true, out)) return 1;
-    g_matched[key] = -1;
+    const bool ok = c >= 0 && Load(g_cands[c].path, true, out);
+    if (ok) return 1;
+    if (c >= 0) g_matched[key] = -1;
     return 0;
 }
 
@@ -404,13 +421,13 @@ extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
         std::sort(files.begin(), files.end());   // the same candidate order every start
         // The thumbnails of the last start (pcsx2-index.bin): opening 1600 files
         // takes seconds on a cold disk, one file doesn't.
-        struct Known { uint64_t bytes, time; uint32_t w, h; std::vector<float> t8; };
+        struct Known { uint64_t bytes, time; uint32_t w, h; std::vector<float> t8; std::vector<uint8_t> t32; };
         std::unordered_map<std::wstring, Known> known;
         const std::wstring index_file = g_pack_dir + L"\\pcsx2-index.bin";
         if (FILE *f = _wfopen(index_file.c_str(), L"rb")) {
             char magic[8];
             uint32_t n = 0;
-            if (fread(magic, 1, 8, f) == 8 && memcmp(magic, "SSX3HDI1", 8) == 0 && fread(&n, 4, 1, f) == 1)
+            if (fread(magic, 1, 8, f) == 8 && memcmp(magic, "SSX3HDI2", 8) == 0 && fread(&n, 4, 1, f) == 1)
                 for (uint32_t i = 0; i < n; ++i) {
                     uint16_t len;
                     Known k;
@@ -418,9 +435,11 @@ extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
                     if (fread(&len, 2, 1, f) != 1) break;
                     rel.resize(len);
                     k.t8.resize(kSmall * kSmall * 4);
+                    k.t32.resize(kBig * kBig * 4);
                     if (fread(rel.data(), 2, len, f) != len || fread(&k.bytes, 8, 1, f) != 1 ||
                         fread(&k.time, 8, 1, f) != 1 || fread(&k.w, 4, 1, f) != 1 || fread(&k.h, 4, 1, f) != 1 ||
-                        fread(k.t8.data(), 4, k.t8.size(), f) != k.t8.size())
+                        fread(k.t8.data(), 4, k.t8.size(), f) != k.t8.size() ||
+                        fread(k.t32.data(), 1, k.t32.size(), f) != k.t32.size())
                         break;
                     known.emplace(std::move(rel), std::move(k));
                 }
@@ -448,18 +467,22 @@ extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
                     Dds d;
                     const bool ok = f && DdsInfo(f, k.bytes, &d);
                     if (f) fclose(f);
-                    if (!ok || !DdsSmall(p.wstring(), 16, true, &lw, &lh, &px)) continue;
-                    Thumb t;
+                    if (!ok || !DdsSmall(p.wstring(), kBig, true, &lw, &lh, &px)) continue;
+                    Thumb t, big;
                     MakeThumb(px.data(), lw, lh, kSmall, &t);
+                    MakeThumb(px.data(), lw, lh, kBig, &big);
                     k.w = d.w;
                     k.h = d.h;
                     k.t8 = std::move(t.px);
+                    k.t32.resize(big.px.size());
+                    for (size_t i = 0; i < big.px.size(); ++i) k.t32[i] = uint8_t(big.px[i] + 0.5f);
                 }
                 Candidate c;
                 c.path = p.wstring();
                 c.w = k.w;
                 c.h = k.h;
                 c.t8.px = k.t8;
+                c.t32 = k.t32;
                 g_cands.push_back(std::move(c));
                 cand_bytes += k.bytes;
                 index.emplace_back(rel, std::move(k));
@@ -468,7 +491,7 @@ extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
         if (index_stale || index.size() != known.size()) {
             if (FILE *f = _wfopen(index_file.c_str(), L"wb")) {
                 const uint32_t n = uint32_t(index.size());
-                fwrite("SSX3HDI1", 1, 8, f);
+                fwrite("SSX3HDI2", 1, 8, f);
                 fwrite(&n, 4, 1, f);
                 for (const auto &[rel, k] : index) {
                     const uint16_t len = uint16_t(rel.size());
@@ -479,6 +502,7 @@ extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
                     fwrite(&k.w, 4, 1, f);
                     fwrite(&k.h, 4, 1, f);
                     fwrite(k.t8.data(), 4, k.t8.size(), f);
+                    fwrite(k.t32.data(), 1, k.t32.size(), f);
                 }
                 fclose(f);
             }
