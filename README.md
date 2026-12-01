@@ -145,26 +145,6 @@ copies the disc's files to `<folder>\game`, checks the release, recompiles it an
 `ssx3.exe` next to them. What differs between the releases (where the port's hooks are in each
 `default.xbe`) is in `src/release/`; `scripts/port-addresses.py` finds one release's addresses in another.
 
-## 🔏 Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org). *(Applied for: releases are signed once the project is
-approved.)*
-
-| Role | Who |
-| --- | --- |
-| Committers and reviewers | [AmarilloNL](https://github.com/AmarilloNL) |
-| Approvers | [AmarilloNL](https://github.com/AmarilloNL) |
-
-The setup is built from this repository's source by the [Release build](.github/workflows/release.yml)
-workflow on GitHub's own machines, and every release is approved by hand before it is signed.
-
-**Privacy policy:** this program will not transfer any information to other networked systems
-unless specifically requested by the user or the person installing or operating it. Installing
-downloads the build tools from their publishers (Visual Studio Build Tools, LLVM, CMake, Ninja,
-Python, and a Python package from PyPI) and the build package from this project's GitHub releases;
-**Check for updates** asks GitHub for the latest release. The game itself doesn't go online.
-
 ## 📄 License
 
 The port's own code is [MIT](LICENSE). Third-party notices are in [NOTICE](NOTICE).
