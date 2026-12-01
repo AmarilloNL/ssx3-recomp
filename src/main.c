@@ -1053,6 +1053,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     printf("\nStarting game...\n");
     fflush(stdout);
 
+    {
+        extern unsigned long g_ssx3_main_thread;   /* recomp_manual.c: Unlock all runs on it only */
+        g_ssx3_main_thread = GetCurrentThreadId();
+    }
     xbe_entry_point();
 
     printf("\nGame returned. Cleaning up...\n");

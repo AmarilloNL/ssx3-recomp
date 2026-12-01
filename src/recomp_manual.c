@@ -262,6 +262,12 @@ static const char *const kSsx3Codes[] = {
     "nhpfid", "myeyesaredim",
 };
 
+/* The game's main thread (main.c): Unlock all runs there only. A loading screen is drawn by another
+ * thread while the main one sets the next event up -- with the codes put through the check there,
+ * "Next event" after a won race stayed on "Loading..." for good. */
+unsigned long g_ssx3_main_thread;
+__declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
+
 void ssx3_cheats_tick(void)
 {
     static time_t last;
@@ -272,7 +278,8 @@ void ssx3_cheats_tick(void)
 
     /* the byte after the pointer: 1 once the managers are all made (the game draws loading
      * screens, so BlockOnTime runs, while it makes them) */
-    if (!g_ssx3_settings.cheat_unlock || !SSX3_MEM32(ssx3_managers) || (SSX3_MEM32(ssx3_managers + 4) & 0xFFu) != 1)
+    if (!g_ssx3_settings.cheat_unlock || GetCurrentThreadId() != g_ssx3_main_thread || !SSX3_MEM32(ssx3_managers) ||
+        (SSX3_MEM32(ssx3_managers + 4) & 0xFFu) != 1)
         return;
     now = time(NULL);
     if (now - last < 5)
