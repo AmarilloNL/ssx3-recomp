@@ -17,8 +17,14 @@
 </div>
 
 > [!NOTE]
-> **Version 1.0.0.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.1.0.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
+
+> [!WARNING]
+> **Frame interpolation is in beta**, so issues are likely while it is on: a faint second image of
+> your rider in tricks, short drops to 30 fps in busy places such as Metro City, and the screen
+> flashing on the rider select. Turn it off in **F1 > Display > Frame interpolation** if it bothers
+> you; everything else stays the same.
 
 > [!CAUTION]
 > **You need your own copy of SSX 3**, dumped from your own disc. This repository contains no
@@ -32,7 +38,7 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | --- | --- |
 | 🎿 **The whole game** | Intro movies, menus, races and tricks, recompiled from the Xbox code: no emulator. |
 | 🎞️ **An even 60 fps** | Every frame is shown on an exact 60 Hz rhythm, as on the console. Split screen and heavy areas stay at 60 too. |
-| 🚀 **Smooth on fast screens** | Frame interpolation for 100 Hz and faster screens: a frame drawn between each two the game makes (F1 > Display). |
+| 🚀 **Smooth on fast screens** | Frame interpolation (beta) for 100 Hz and faster screens: a frame drawn between each two the game makes (F1 > Display). |
 | 🖥️ **Sharper picture** | Render at 1x to 4x the original 640 x 480, with FXAA, SMAA or MSAA and up to 16x texture filtering. |
 | 📐 **16:9 widescreen** | The game's own widescreen mode. Menus are stretched, as on a widescreen TV; movies stay 4:3. |
 | 🎮 **Controllers and keyboard** | Controllers with vibration, and the keyboard (its layout is in the settings menu). Optional PS2 layout: grabs on the four shoulder buttons. |
@@ -47,9 +53,16 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 
 - [ ] Menu art missing on some Intel integrated graphics ([#2](https://github.com/AmarilloNL/ssx3-recomp/issues/2))
 
-**Ready for the next release**
+**Being worked on**
 
-- [x] HD texture packs (replacement textures)
+- [ ] Frame interpolation out of beta: the rider in tricks, drops to 30 fps in Metro City, the rider select flashing
+
+**Done in 1.1.0**
+
+- [x] HD texture packs (replacement textures), PCSX2 packs of the PS2 release included
+- [x] Next event after a won race no longer stays on Loading... with Unlock all on
+- [x] The rider select no longer drops to 10 fps with frame interpolation on
+- [x] The mouse wheel scrolls the Cheats list
 
 **Done in 1.0.0**
 
@@ -146,6 +159,9 @@ Both stay in the install folder: saves in `source\dist\SSX3\userdata`, settings 
 - **60 fps only:** SSX 3 runs its game at 60 steps a second, so a higher frame rate would make the whole game faster.
 - Split screen at 60 fps hasn't been tested with two controllers yet.
 - Very rarely, a race stays on **Loading...** (cause not found yet). Restarting the game helps.
+- **Frame interpolation is in beta:** your rider can leave a faint second image in tricks, busy places
+  (Metro City) can drop to 30 fps for a while, and the rider select can flash. Off in F1 > Display.
+- A short drop to 30 fps in Metro City can also happen with frame interpolation off.
 - Windows only for now.
 
 ## 🛠️ Building from your disc (developers)

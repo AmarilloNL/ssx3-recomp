@@ -180,9 +180,9 @@ const Tab *Tabs(int *n) {
                "Applies after a restart.",
                &S().widescreen, kAspect),
           Pick("VSync", "Waits for the screen's refresh: no tearing. Applies after a restart.", &S().vsync, kOffOn),
-          Pick("Frame interpolation",
-               "Draws a frame between each two the game makes, for screens of 100 Hz and more: smoother "
-               "motion, the game itself stays as it was. Applies after a restart.",
+          Pick("Frame interpolation (beta)",
+               "Beta: a frame between each two the game makes, for 100 Hz+ screens. Known issues: a faint "
+               "second rider in tricks, 30 fps drops in Metro City, the rider select flashing. Restart to apply.",
                &S().interpolation, kOffOn),
           Pick("FPS counter", "Shown in the top-left corner.", &S().fps_counter, kFpsCounter)},
          5},

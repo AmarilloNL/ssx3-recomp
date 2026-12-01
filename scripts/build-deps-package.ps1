@@ -17,7 +17,7 @@ $root = Split-Path $PSScriptRoot
 $toolkit = "$root\tools\xboxrecomp"
 $sdl = "$root\tools\deps\SDL3-3.4.20"
 $vk = if ($env:VULKAN_SDK) { $env:VULKAN_SDK } else { 'C:\VulkanSDK\1.4.363.0' }
-if (-not $Out) { $Out = "$root\installer\ssx3-deps-2.zip" }
+if (-not $Out) { $Out = "$root\installer\ssx3-deps-3.zip" }
 $base = '37b61d5'
 $stage = Join-Path $env:TEMP 'ssx3-deps-stage'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
