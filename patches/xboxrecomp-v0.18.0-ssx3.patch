@@ -3573,10 +3573,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..e9928f8
+index 0000000..14ed9be
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,8936 @@
+@@ -0,0 +1,8933 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -9135,10 +9135,7 @@ index 0000000..e9928f8
 + * changes these from frame to frame; static meshes keep them, wherever they are copied to. */
 +static uint32_t interp_vhash(const Nv2aRawBatch *b)
 +{
-+    /* 128 vertices spread over the whole mesh: the first 64 alone stayed the same in some frames
-+     * while the rest of the rider moved, and the rider was blended (a ghost that came and went) */
-+    uint32_t h = 2166136261u, v, k, nv = b->vertex_count;
-+    uint32_t step = nv > 128 ? nv / 128 : 1;
++    uint32_t h = 2166136261u, v, k, nv = b->vertex_count < 64 ? b->vertex_count : 64, step = 1;
 +    if (b->attr_direct & 1u) {
 +        uint32_t bytes = b->direct[0].size * (b->direct[0].type == 2 ? 4 : b->direct[0].type == 4 || b->direct[0].type == 0 ? 1 : 2);
 +        if (!b->direct[0].ptr || bytes > 16)
