@@ -422,17 +422,12 @@ static class Install {
       WorkingDirectory = Path.GetDirectoryName(exe), UseShellExecute = false });
   }
 
-  // One command-line argument, quoted the way the C runtime splits them again.
+  // One command-line argument, quoted the way the C runtime splits them again: a quote escaped and
+  // the backslashes before it doubled, as are those at the end.
   static string Quote(string arg) {
     if (arg.Length > 0 && arg.IndexOfAny(new[] { ' ', '\t', '"' }) < 0) return arg;
-    var s = new StringBuilder("\"");
-    int slashes = 0;
-    foreach (char c in arg) {
-      if (c == '\\') { slashes++; continue; }
-      s.Append('\\', c == '"' ? slashes * 2 + 1 : slashes).Append(c);
-      slashes = 0;
-    }
-    return s.Append('\\', slashes * 2).Append('"').ToString();
+    string s = Regex.Replace(arg, "(\\\\*)\"", "$1$1\\\"");
+    return "\"" + Regex.Replace(s, "(\\\\+)$", "$1$1") + "\"";
   }
 
   // A copy of the game the builder takes: a disc image (.iso), or an extracted disc (its folder

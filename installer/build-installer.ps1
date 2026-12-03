@@ -18,7 +18,7 @@ if (-not $PackageOnly) {
     }
     $zip = Join-Path $env:TEMP "ssx3-recomp-source.zip"
     $id = Join-Path $env:TEMP "ssx3-recomp-source-id.txt"
-    git -C $root archive --format=zip --prefix=ssx3-recomp/ -o $zip HEAD
+    git -C $root archive --format=zip -0 --prefix=ssx3-recomp/ -o $zip HEAD
     if ($LASTEXITCODE) { throw "git archive failed" }
     Set-Content $id $sha -Encoding ascii -NoNewline
 
