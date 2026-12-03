@@ -40,6 +40,7 @@ static const struct {
     { "hd_textures", &g_ssx3_settings.hd_textures, 0, 1 },
     { "dump_textures", &g_ssx3_settings.dump_textures, 0, 1 },
     { "controls_ps2", &g_ssx3_settings.controls_ps2, 0, 1 },
+    { "controls_profile", &g_ssx3_settings.controls_profile, 0, SSX3_PROFILE_COUNT - 1 },
     { "volume",       &g_ssx3_settings.volume,       0, 100 },
     { "vibration",    &g_ssx3_settings.vibration,    0, 1 },
     { "window_x",     &g_ssx3_settings.win_x,        -100000, 100000 },
@@ -47,6 +48,26 @@ static const struct {
     { "window_w",     &g_ssx3_settings.win_w,        0, 100000 },
     { "window_h",     &g_ssx3_settings.win_h,        0, 100000 },
 };
+
+const char *const ssx3_profile_names[SSX3_PROFILE_COUNT] = { "Xbox", "PS2", "Custom" };
+const char *const ssx3_action_names[SSX3_ACT_COUNT] = { "Jump", "Boost", "Handplant", "Tweak", "Method", "Mute",
+                                                         "Stalefish", "Indy", "Punch left", "Punch right" };
+static const char *const kProfileKeys[SSX3_PROFILE_COUNT] = { "xbox", "ps2", "custom" };
+static const char *const kActionKeys[SSX3_ACT_COUNT] = { "jump", "boost", "handplant", "tweak", "method", "mute",
+                                                         "stalefish", "indy", "punch_left", "punch_right" };
+
+void ssx3_controls_preset(int profile, int out[SSX3_ACT_COUNT])
+{
+    /* Xbox: the game's own input.map. PS2: grabs on the shoulders, the pairs that make ubers (method + mute,
+     * stalefish + indy) on one side each (L1 + L2, R1 + R2); handplant Circle, tweak Square. */
+    static const int xbox[SSX3_ACT_COUNT] = { SSX3_BTN_A, SSX3_BTN_X, SSX3_BTN_LB | SSX3_BTN_RB, SSX3_BTN_LT,
+                                              SSX3_BTN_X, SSX3_BTN_Y, SSX3_BTN_RT, SSX3_BTN_B, SSX3_BTN_LT, SSX3_BTN_RT };
+    static const int ps2[SSX3_ACT_COUNT] = { SSX3_BTN_A, SSX3_BTN_X, SSX3_BTN_B, SSX3_BTN_X, SSX3_BTN_LB, SSX3_BTN_LT,
+                                             SSX3_BTN_RB, SSX3_BTN_RT, SSX3_BTN_LT, SSX3_BTN_RT };
+    int i;
+    for (i = 0; i < SSX3_ACT_COUNT; i++)
+        out[i] = profile == SSX3_PROFILE_XBOX ? xbox[i] : profile == SSX3_PROFILE_PS2 ? ps2[i] : 0;
+}
 
 /* ssx3.toml next to ssx3.exe: TOML (one "key = value" a line), as SSX 2012's
  * ssx.toml, so a launcher can edit it too. */
@@ -82,6 +103,8 @@ void ssx3_settings_load(void)
     g_ssx3_settings.volume = 100;
     g_ssx3_settings.vibration = 1;
     g_ssx3_settings.hd_textures = 1;
+    for (i = 0; i < SSX3_PROFILE_COUNT; i++)
+        ssx3_controls_preset((int)i, g_ssx3_settings.binds[i]);
 
     ini_path(path, MAX_PATH);
     if (_wfopen_s(&f, path, L"r") || !f)
@@ -100,8 +123,23 @@ void ssx3_settings_load(void)
                     *kKeys[i].value = (int)v;
             }
         }
+        if (!strncmp(line, "bind_", 5)) {               /* bind_<profile>_<action> = button bits */
+            int p, a;
+            char key[64];
+            for (p = 0; p < SSX3_PROFILE_COUNT; p++)
+                for (a = 0; a < SSX3_ACT_COUNT; a++) {
+                    snprintf(key, sizeof key, "bind_%s_%s", kProfileKeys[p], kActionKeys[a]);
+                    if (!strcmp(line, key))
+                        g_ssx3_settings.binds[p][a] = (int)strtol(eq + 1, NULL, 10) & SSX3_BTN_ALL;
+                }
+        }
     }
     fclose(f);
+    /* 1.0/1.1's PS2 grab buttons: the PS2 profile, once */
+    if (g_ssx3_settings.controls_ps2) {
+        g_ssx3_settings.controls_profile = SSX3_PROFILE_PS2;
+        g_ssx3_settings.controls_ps2 = 0;
+    }
     /* anisotropy is a power of two */
     if (g_ssx3_settings.anisotropy & (g_ssx3_settings.anisotropy - 1))
         g_ssx3_settings.anisotropy = 16;
@@ -120,6 +158,13 @@ void ssx3_settings_save(void)
     fprintf(f, "# SSX 3 settings (F1 in the game). Changes there are saved here.\n");
     for (i = 0; i < sizeof kKeys / sizeof kKeys[0]; i++)
         fprintf(f, "%s = %d\n", kKeys[i].key, *kKeys[i].value);
+    {
+        int p, a;
+        fprintf(f, "# F1 > Controls: buttons as bits (A 1, B 2, X 4, Y 8, LB 16, RB 32, LT 64, RT 128), added up\n");
+        for (p = 0; p < SSX3_PROFILE_COUNT; p++)
+            for (a = 0; a < SSX3_ACT_COUNT; a++)
+                fprintf(f, "bind_%s_%s = %d\n", kProfileKeys[p], kActionKeys[a], g_ssx3_settings.binds[p][a]);
+    }
     if (fclose(f) == 0)
         MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING);   /* never a half-written file */
 }

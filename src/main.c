@@ -328,53 +328,115 @@ static int prof_hit_cmp(const void *a, const void *b)
     return (int)y->n - (int)x->n;
 }
 
-/* F1 > Controls > PS2 grab buttons: the game reads its controls from data\config\input.map, a text
- * file of expressions (Trick1 = X && !Y && !ShoulderR1 && !B; ...). With the option on it gets a copy
- * of the player's own file with the grabs (tricks, uber grinds) on the four shoulder buttons as on the
- * PS2 -- LB and RB (the Xbox's Black and White), LT and RT (its triggers, ShoulderL1 / ShoulderR1) --
- * where X, Y, B and RT made them, handplant on B (Circle) and tweak on X (Square, boost on the ground
- * as ever). Written next to ssx3.exe whenever the game opens it. */
+/* F1 > Controls: the game reads its controls from data\config\input.map, a text file of expressions
+ * (Trick1 = X && !Y && !ShoulderR1 && !B; JumpPressed = A.pressed; ...). With a layout other than the
+ * game's own it gets a copy of the player's file where each button action's names (jump A, boost X, the
+ * grabs X, Y, RT and B in the Trick lines, ...) are the buttons the profile binds: several joined with
+ * ||, none 0. Combined grabs and ubers follow the grabs, as do the uber grinds; method's grind is on LT
+ * on the Xbox, X being boost, so it goes on tweak's buttons when method shares boost's. Written next to
+ * ssx3.exe whenever the game opens it. */
 extern int (*g_xbox_path_redirect)(const char *xbox_path, wchar_t *host_path_buf, DWORD buf_size);
 BOOL xbox_translate_path(const char *xbox_path, wchar_t *host_path_buf, DWORD buf_size);
 
 static int ident_char(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
 
-/* One line of input.map in PS2 style into out (cap bytes). */
-static void ps2_line(const char *line, size_t len, char *out, size_t cap)
+/* input.map's name of each SSX3_BTN_* bit */
+static const char *const kBtnName[8] = { "A", "B", "X", "Y", "Black", "White", "ShoulderL1", "ShoulderR1" };
+
+#define ACT_METHOD_GRIND SSX3_ACT_COUNT
+/* The lines (by name; "Trick" and "UberGrind" also with their numbers) and which of their names stand
+ * for which action. */
+static const struct {
+    const char *line;
+    const char *name[4];
+    int act[4];
+} kBindRules[] = {
+    { "Trick", { "X", "Y", "ShoulderR1", "B" }, { SSX3_ACT_METHOD, SSX3_ACT_MUTE, SSX3_ACT_STALEFISH, SSX3_ACT_INDY } },
+    { "UberGrind", { "ShoulderL1", "Y", "ShoulderR1", "B" },
+      { ACT_METHOD_GRIND, SSX3_ACT_MUTE, SSX3_ACT_STALEFISH, SSX3_ACT_INDY } },
+    { "JumpPressed", { "A" }, { SSX3_ACT_JUMP } },
+    { "JumpHeld", { "A" }, { SSX3_ACT_JUMP } },
+    { "BoostPressed", { "X" }, { SSX3_ACT_BOOST } },
+    { "BoostHeld", { "X" }, { SSX3_ACT_BOOST } },
+    { "WipeoutRecover", { "X" }, { SSX3_ACT_BOOST } },
+    { "Tweak", { "ShoulderL1" }, { SSX3_ACT_TWEAK } },
+    { "AttackLeft", { "ShoulderL1" }, { SSX3_ACT_PUNCH_L } },
+    { "AttackRight", { "ShoulderR1" }, { SSX3_ACT_PUNCH_R } },
+};
+
+/* The buttons of bits as an expression, each with suffix (".pressed" or ""). */
+static size_t bind_expr(int bits, const char *suffix, char *out, size_t cap)
 {
-    static const char *const from[] = { "X", "Y", "ShoulderR1", "B", "ShoulderL1" };
-    static const char *const to[]   = { "White", "ShoulderL1", "Black", "ShoulderR1", "White" };
-    size_t i = 0, o = 0;
+    size_t o = 0;
+    int i, n = 0;
+    for (i = 0; i < 8; i++)
+        n += (bits >> i) & 1;
+    if (!n)
+        return (size_t)snprintf(out, cap, "0");
+    if (n > 1)
+        o += (size_t)snprintf(out + o, cap - o, "(");
+    for (i = 0; i < 8 && o < cap; i++)
+        if ((bits >> i) & 1)
+            o += (size_t)snprintf(out + o, cap - o, "%s%s%s", o > 1 ? " || " : "", kBtnName[i], suffix);
+    if (n > 1 && o < cap)
+        o += (size_t)snprintf(out + o, cap - o, ")");
+    return o < cap ? o : cap - 1;
+}
+
+/* One line of input.map with the profile's buttons into out (cap bytes). */
+static void bind_line(const int *binds, const char *line, size_t len, char *out, size_t cap)
+{
+    size_t i = 0, o = 0, r, nl;
     const char *p = line;
+    int grind = binds[SSX3_ACT_METHOD] & ~binds[SSX3_ACT_BOOST];
+    char expr[160];
+    if (!grind)
+        grind = binds[SSX3_ACT_TWEAK];
     while (*p == ' ' || *p == '\t') p++;
-    if (!strncmp(p, "Handplant", 9) && !ident_char(p[9])) {
-        snprintf(out, cap, "Handplant\t\t= B;   // PS2 grab buttons: Circle\r\n");
+    for (nl = 0; ident_char(p[nl]); nl++)
+        ;
+    if (nl == 9 && !strncmp(p, "Handplant", 9)) {                 /* Black || White: written anew */
+        bind_expr(binds[SSX3_ACT_HANDPLANT], "", expr, sizeof expr);
+        snprintf(out, cap, "Handplant\t\t= %s;   // F1 > Controls\r\n", expr);
         return;
     }
-    if (!strncmp(p, "Tweak", 5) && !ident_char(p[5])) {
-        snprintf(out, cap, "Tweak\t\t\t= X;   // PS2 grab buttons: Square\r\n");
-        return;
+    for (r = 0; r < sizeof kBindRules / sizeof kBindRules[0]; r++) {
+        size_t ln = strlen(kBindRules[r].line), d = ln;
+        while (d < nl && p[d] >= '0' && p[d] <= '9') d++;       /* Trick12, UberGrind3 */
+        if (!strncmp(p, kBindRules[r].line, ln) && d == nl)
+            break;
     }
-    if (strncmp(p, "Trick", 5) && strncmp(p, "UberGrind", 9)) {
+    if (r == sizeof kBindRules / sizeof kBindRules[0]) {
         snprintf(out, cap, "%.*s", (int)len, line);
         return;
     }
-    while (i < len && o + 16 < cap) {
+    i = (size_t)(p - line) + nl;                                  /* the line's own name as it is */
+    memcpy(out, line, i);
+    o = i;
+    while (i < len && o + 200 < cap) {
         if (line[i] == '/' && i + 1 < len && line[i + 1] == '/') {   /* the comment as it is */
             size_t n = len - i < cap - o - 1 ? len - i : cap - o - 1;
             memcpy(out + o, line + i, n);
             o += n;
             break;
         }
-        if (ident_char(line[i]) && (i == 0 || !ident_char(line[i - 1]))) {
+        if (ident_char(line[i]) && !ident_char(line[i - 1])) {
             size_t j = i, k;
             while (j < len && ident_char(line[j])) j++;
-            for (k = 0; k < sizeof from / sizeof from[0]; k++)
-                if (j - i == strlen(from[k]) && !strncmp(line + i, from[k], j - i)
-                    && !(k == 4 && strncmp(p, "UberGrind", 9)))   /* ShoulderL1 only in the grind lines */
+            for (k = 0; k < 4 && kBindRules[r].name[k]; k++)
+                if (j - i == strlen(kBindRules[r].name[k]) && !strncmp(line + i, kBindRules[r].name[k], j - i))
                     break;
-            if (k < sizeof from / sizeof from[0]) {
-                o += (size_t)snprintf(out + o, cap - o, "%s", to[k]);
+            if (k < 4 && kBindRules[r].name[k]) {
+                char suffix[24] = "";
+                int act = kBindRules[r].act[k];
+                if (j < len && line[j] == '.') {                  /* .pressed / .held: on each button */
+                    size_t q = j + 1;
+                    while (q < len && ident_char(line[q])) q++;
+                    if (q - j < sizeof suffix)
+                        memcpy(suffix, line + j, q - j), suffix[q - j] = 0;
+                    j = q;
+                }
+                o += bind_expr(act == ACT_METHOD_GRIND ? grind : binds[act], suffix, out + o, cap - o);
             } else {
                 memcpy(out + o, line + i, j - i);
                 o += j - i;
@@ -387,29 +449,32 @@ static void ps2_line(const char *line, size_t len, char *out, size_t cap)
     out[o] = 0;
 }
 
-static int ps2_controls_redirect(const char *xbox_path, wchar_t *host, DWORD size)
+static int grab_controls_redirect(const char *xbox_path, wchar_t *host, DWORD size)
 {
     static const char tail[] = "\\data\\config\\input.map";
     size_t n = strlen(xbox_path), t = sizeof tail - 1;
     wchar_t src[MAX_PATH], dst[MAX_PATH], *slash;
     FILE *in, *out;
-    char line[1024], conv[2048];
-    if (!g_ssx3_settings.controls_ps2 || n < t || _stricmp(xbox_path + n - t, tail))
-        return 0;
+    char line[1024], conv[4096];
+    int game[SSX3_ACT_COUNT], profile = g_ssx3_settings.controls_profile;
+    const int *binds = g_ssx3_settings.binds[profile];
+    ssx3_controls_preset(SSX3_PROFILE_XBOX, game);
+    if (!memcmp(binds, game, sizeof game) || n < t || _stricmp(xbox_path + n - t, tail))
+        return 0;                                                 /* the game's own layout: its own file */
     if (!xbox_translate_path(xbox_path, src, MAX_PATH))
         return 0;
     if (!GetModuleFileNameW(NULL, dst, MAX_PATH) || !(slash = wcsrchr(dst, L'\\')))
         return 0;
-    wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - dst), L"input-ps2.map");
+    wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - dst), L"input-controls.map");
     if (_wfopen_s(&in, src, L"rb") || !in)
         return 0;
     if (_wfopen_s(&out, dst, L"wb") || !out) {
         fclose(in);
         return 0;
     }
-    fprintf(out, "// SSX 3 port: the game's input.map with F1 > Controls > PS2 grab buttons\r\n");
+    fprintf(out, "// SSX 3 port: the game's input.map with F1 > Controls > %s\r\n", ssx3_profile_names[profile]);
     while (fgets(line, sizeof line, in)) {
-        ps2_line(line, strlen(line), conv, sizeof conv);
+        bind_line(binds, line, strlen(line), conv, sizeof conv);
         fputs(conv, out);
     }
     fclose(in);
@@ -797,6 +862,26 @@ static void ssx3_quit(void)
     TerminateProcess(GetCurrentProcess(), 0);
 }
 
+/* The menu's Restart: the same exe with the same command line in the same folder, which waits for this
+ * process to be gone (SSX3_WAIT_PID) before it opens the log, the settings and the window. */
+static void ssx3_restart(void)
+{
+    wchar_t exe[MAX_PATH], dir[MAX_PATH];
+    char pid[16];
+    STARTUPINFOW si = { sizeof si };
+    PROCESS_INFORMATION pi;
+    snprintf(pid, sizeof pid, "%lu", GetCurrentProcessId());
+    SetEnvironmentVariableA("SSX3_WAIT_PID", pid);
+    if (GetModuleFileNameW(NULL, exe, MAX_PATH) && GetCurrentDirectoryW(MAX_PATH, dir) &&
+        CreateProcessW(exe, GetCommandLineW(), NULL, NULL, FALSE, 0, NULL, dir, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    } else {
+        fprintf(stderr, "[HOST] restart: could not start %ls (error %lu)\n", exe, GetLastError());
+    }
+    ssx3_quit();
+}
+
 /* ── WinMain ───────────────────────────────────────────────── */
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
@@ -809,6 +894,19 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     (void)hPrevInstance;
     (void)lpCmdLine;
     (void)nCmdShow;
+
+    /* Started by the menu's Restart: the old game goes first (10 s at most) */
+    {
+        char pid[16];
+        if (GetEnvironmentVariableA("SSX3_WAIT_PID", pid, sizeof pid)) {
+            HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, strtoul(pid, NULL, 10));
+            if (h) {
+                WaitForSingleObject(h, 10000);
+                CloseHandle(h);
+            }
+            SetEnvironmentVariableA("SSX3_WAIT_PID", NULL);
+        }
+    }
 
     /* Unbuffered output for immediate visibility during debugging */
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1023,7 +1121,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         const char *r = getenv("SSX3_RENDERER");
         if (pb && *pb && *pb != '0' && !(r && !strcmp(r, "cpu"))) {
             nv2a_vk_set_window_title("SSX 3");
-            ssx3_menu_install(ssx3_quit);
+            ssx3_menu_install(ssx3_quit, ssx3_restart);
             nv2a_vk_set_key_handler(ssx3_vk_key_event);
             nv2a_vk_set_quit_handler(ssx3_quit);
             nv2a_vk_install();
@@ -1033,7 +1131,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     CreateThread(NULL, 0, cheats_thread, NULL, 0, NULL);
     if (getenv("SSX3_SNAP"))
         CreateThread(NULL, 0, snap_thread, NULL, 0, NULL);
-    g_xbox_path_redirect = ps2_controls_redirect;
+    g_xbox_path_redirect = grab_controls_redirect;
     {
         const char *p = getenv("SSX3_PROFILE");
         if (p && atoi(p) > 0)

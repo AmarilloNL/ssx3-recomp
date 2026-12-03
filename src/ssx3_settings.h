@@ -25,11 +25,24 @@ typedef struct {
     int cheat_unlock;   /* 1: the game's unlock codes run every 5 s: riders, peaks, extras (F1 > Cheats) */
     int hd_textures;    /* 1: texture packs from <saves>\textures drawn (restart) */
     int dump_textures;  /* 1: every texture the game uses saved to <saves>\textures-dump */
-    int controls_ps2;   /* 1: grabs on the four shoulder buttons, as on the PS2 (restart) */
+    int controls_ps2;   /* 1.0/1.1's PS2 grab buttons: read once as the PS2 profile (ssx3_settings_load) */
+    int controls_profile;   /* SSX3_PROFILE_*: the button layout played with (restart) */
+    int binds[3][10];   /* each profile's SSX3_ACT_* -> SSX3_BTN_* bits (any of them does it; 0: none) */
     int volume;         /* 0..100 */
     int vibration;      /* 1: controller rumble on */
     int win_x, win_y, win_w, win_h;   /* the windowed rectangle; w = 0: default */
 } Ssx3Settings;
+
+/* F1 > Controls: three layouts of the game's button actions, each the player's to change. */
+enum { SSX3_PROFILE_XBOX, SSX3_PROFILE_PS2, SSX3_PROFILE_CUSTOM, SSX3_PROFILE_COUNT };
+enum { SSX3_ACT_JUMP, SSX3_ACT_BOOST, SSX3_ACT_HANDPLANT, SSX3_ACT_TWEAK, SSX3_ACT_METHOD, SSX3_ACT_MUTE,
+       SSX3_ACT_STALEFISH, SSX3_ACT_INDY, SSX3_ACT_PUNCH_L, SSX3_ACT_PUNCH_R, SSX3_ACT_COUNT };
+enum { SSX3_BTN_A = 1, SSX3_BTN_B = 2, SSX3_BTN_X = 4, SSX3_BTN_Y = 8, SSX3_BTN_LB = 16, SSX3_BTN_RB = 32,
+       SSX3_BTN_LT = 64, SSX3_BTN_RT = 128, SSX3_BTN_ALL = 255 };
+extern const char *const ssx3_profile_names[SSX3_PROFILE_COUNT];   /* "Xbox", "PS2", "Custom" */
+extern const char *const ssx3_action_names[SSX3_ACT_COUNT];        /* "Jump", ..., "Punch right" */
+/* A profile's own layout (Custom: none), for Reset and the defaults. */
+void ssx3_controls_preset(int profile, int out[SSX3_ACT_COUNT]);
 
 extern Ssx3Settings g_ssx3_settings;
 

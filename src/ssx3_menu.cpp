@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -82,6 +83,7 @@ const ImVec4 kWarn(1.0f, 0.87f, 0.45f, 1.0f);
 const ImVec4 kPadA(0.33f, 0.70f, 0.16f, 1.0f);
 const ImVec4 kPadB(0.82f, 0.16f, 0.12f, 1.0f);
 const ImVec4 kPadY(0.90f, 0.70f, 0.08f, 1.0f);
+const ImVec4 kPadX(0.16f, 0.42f, 0.82f, 1.0f);
 
 // Sizes for a 1440p screen, scaled to the window's height.
 constexpr float kDesignHeight = 1440.0f;
@@ -101,9 +103,11 @@ bool g_open;
 int g_tab;
 int g_sel[8];      // the chosen row of each tab
 bool g_confirm;    // "Quit SSX 3?" is up
-int g_confirm_sel; // 0 quit, 1 cancel
+int g_confirm_sel; // 0 quit (restart), 1 cancel
+bool g_confirm_restart;   // the dialog asks to restart, not to quit
 bool g_restart_needed;
 void (*g_quit)(void);
+void (*g_restart)(void);
 SDL_Gamepad *g_pad;
 bool g_chord_held;
 bool g_release_wait;   // the menu just closed: keep the pad until its buttons are up
@@ -129,6 +133,7 @@ void SetOpen(bool open) {
 
 // The settings read only when the game starts, as it started with them.
 int g_vsync_start = -1, g_widescreen_start = -1, g_interp_start = -1, g_hdtex_start = -1;
+int g_binds_start[SSX3_ACT_COUNT];   // the buttons the game started with (F1 > Controls)
 
 void Changed() {
     ssx3_settings_apply(0);
@@ -136,7 +141,9 @@ void Changed() {
     g_restart_needed = g_ssx3_settings.vsync != g_vsync_start ||
                        g_ssx3_settings.widescreen != g_widescreen_start ||
                        g_ssx3_settings.interpolation != g_interp_start ||
-                       g_ssx3_settings.hd_textures != g_hdtex_start;
+                       g_ssx3_settings.hd_textures != g_hdtex_start ||
+                       memcmp(g_ssx3_settings.binds[g_ssx3_settings.controls_profile], g_binds_start,
+                              sizeof g_binds_start) != 0;
 }
 
 ImU32 Col(const ImVec4 &c, float alpha = 1.0f) {
@@ -202,13 +209,7 @@ const Tab *Tabs(int *n) {
                &S().dump_textures, kOffOn)},
          5},
         {"Audio", {Item{"Volume", "All of the game's sound and music.", &S().volume, nullptr, 0, nullptr}}, 1},
-        {"Controls",
-         {Pick("Vibration", "The controller rumbles when the game asks for it.", &S().vibration, kOffOn),
-          Pick("PS2 grab buttons",
-               "Grabs on the four shoulder buttons (LB, LT, RB, RT) as on the PS2; handplant on B, tweak on X. "
-               "Applies after a restart.",
-               &S().controls_ps2, kOffOn)},
-         2},
+        {"Controls", {}, 0},   // its own page: DrawControls
         {"Cheats",
          {Pick("Unlimited boost",
                "The boost never runs out: the game's own My Rules option, on in every event.",
@@ -443,7 +444,272 @@ void DrawKeys(ImDrawList *dl, float x0, float x1, float y, float s) {
     }
 }
 
-// "Quit SSX 3?" over the panel: two lines, the chosen one on the bar.
+// ---- F1 > Controls: a profile (Xbox, PS2, Custom) and its buttons, one box an action --------------
+//
+// The page's controls in order: the three profiles, Reset, Vibration, then the actions (SSX3_ACT_*) in
+// three cards. A box takes the buttons pressed next (several held together: any of them does it).
+constexpr int kCtlProfiles = 0, kCtlReset = 3, kCtlVibration = 4, kCtlActions = 5,
+              kCtlCount = kCtlActions + SSX3_ACT_COUNT;
+int g_cfocus = kCtlActions;
+int g_listen = -1;          // the action whose box waits for buttons, or -1
+bool g_listen_armed;        // the buttons that started it are up
+int g_listen_bits;          // pressed since
+uint64_t g_listen_t0;
+
+const char *kCtlHelp[] = {
+    "Xbox: the game's own buttons. PS2: the grabs on the shoulders (L1 LB, L2 LT, R1 RB, R2 RT). Custom: "
+    "empty, yours to fill. All three can be changed.",
+    "Puts this profile's buttons back as they came. Custom: empty again.",
+    "The controller rumbles when the game asks for it.",
+};
+
+// The buttons of bits, as the pad shows them: coloured round face buttons, slate shoulder tags.
+// Returns the width; draw = false only measures.
+float DrawBits(ImDrawList *dl, int bits, ImVec2 at, float h, float s, bool on, bool draw = true) {
+    static const char *const names[8] = {"A", "B", "X", "Y", "LB", "RB", "LT", "RT"};
+    static const ImVec4 *const face[4] = {&kPadA, &kPadB, &kPadX, &kPadY};
+    float x = at.x;
+    bool first = true;
+    if (!bits) {
+        const ImVec2 ts = Measure(g_font, h * 0.8f, "none");
+        if (draw) Text(dl, g_font, h * 0.8f, ImVec2(x, at.y + (h - ts.y) * 0.5f), on ? kWhite : kInkDim, "none");
+        return ts.x;
+    }
+    for (int i = 0; i < 8; ++i) {
+        if (!((bits >> i) & 1)) continue;
+        if (!first) {
+            const ImVec2 ts = Measure(g_font, h * 0.7f, "/");
+            if (draw) Text(dl, g_font, h * 0.7f, ImVec2(x + 6.0f * s, at.y + (h - ts.y) * 0.5f), on ? kWhite : kInkDim, "/");
+            x += ts.x + 12.0f * s;
+        }
+        first = false;
+        const ImVec2 ts = Measure(g_bold, h * 0.6f, names[i]);
+        if (i < 4) {
+            const float r = h * 0.5f;
+            if (draw) {
+                const ImVec2 c(x + r, at.y + r);
+                dl->AddCircleFilled(c, r, Col(*face[i]));
+                dl->AddCircle(c, r, Col(kWhite, 0.85f), 0, 1.5f * s);
+                Text(dl, g_bold, h * 0.6f, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), kWhite, names[i]);
+            }
+            x += r * 2.0f;
+        } else {
+            const float w = ts.x + 18.0f * s;
+            if (draw) {
+                dl->AddRectFilled(ImVec2(x, at.y), ImVec2(x + w, at.y + h), Col(on ? kInk : kSlate), h * 0.5f);
+                Text(dl, g_bold, h * 0.6f, ImVec2(x + 9.0f * s, at.y + (h - ts.y) * 0.5f), kWhite, names[i]);
+            }
+            x += w;
+        }
+    }
+    return x - at.x;
+}
+
+// The buttons held now, as SSX3_BTN_* bits: the first controller, and the keys that play as them
+// (the Keyboard tab: Z A, X B, C X, V Y, E Black = LB, Q White = RB, 1 LT, 3 RT).
+int HeldBits() {
+    int bits = 0;
+    if (g_pad) {
+        static const SDL_GamepadButton b[6] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST,
+                                               SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
+                                               SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER};
+        for (int i = 0; i < 6; ++i)
+            if (SDL_GetGamepadButton(g_pad, b[i])) bits |= 1 << i;
+        if (SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 12000) bits |= SSX3_BTN_LT;
+        if (SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 12000) bits |= SSX3_BTN_RT;
+    }
+    static const ImGuiKey keys[8] = {ImGuiKey_Z, ImGuiKey_X, ImGuiKey_C, ImGuiKey_V,
+                                     ImGuiKey_E, ImGuiKey_Q, ImGuiKey_1, ImGuiKey_3};
+    for (int i = 0; i < 8; ++i)
+        if (ImGui::IsKeyDown(keys[i])) bits |= 1 << i;
+    return bits;
+}
+
+void Listen(int act) {
+    g_listen = act;
+    g_listen_armed = false;
+    g_listen_bits = 0;
+    g_listen_t0 = SDL_GetTicks();
+}
+
+// While a box waits: the buttons pressed until all are up again are its new ones. Back (Backspace,
+// Delete) leaves it without, Start (Esc) or 6 seconds without a press keep the old.
+void PollListen() {
+    int *bind = &g_ssx3_settings.binds[g_ssx3_settings.controls_profile][g_listen];
+    const bool back = (g_pad && SDL_GetGamepadButton(g_pad, SDL_GAMEPAD_BUTTON_BACK)) ||
+                      ImGui::IsKeyPressed(ImGuiKey_Backspace, false) || ImGui::IsKeyPressed(ImGuiKey_Delete, false);
+    const bool cancel = (g_pad && SDL_GetGamepadButton(g_pad, SDL_GAMEPAD_BUTTON_START)) ||
+                        ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    const int held = HeldBits();
+    if (back || cancel) {
+        if (back && *bind) { *bind = 0; Changed(); }
+        g_listen = -1;
+        return;
+    }
+    if (!g_listen_armed) {
+        g_listen_armed = held == 0;
+        return;
+    }
+    g_listen_bits |= held;
+    if (g_listen_bits && !held) {
+        if (*bind != g_listen_bits) { *bind = g_listen_bits; Changed(); }
+        g_listen = -1;
+    } else if (!g_listen_bits && SDL_GetTicks() - g_listen_t0 > 6000) {
+        g_listen = -1;
+    }
+}
+
+// The nearest control that way (dx or dy -1 / +1) from the focused one.
+int NavMove(const ImVec2 *c, int cur, int dx, int dy) {
+    int best = cur;
+    float best_d = FLT_MAX;
+    for (int i = 0; i < kCtlCount; ++i) {
+        const float ax = c[i].x - c[cur].x, ay = c[i].y - c[cur].y;
+        const float along = dx ? ax * float(dx) : ay * float(dy), across = std::fabs(dx ? ay : ax);
+        if (i == cur || along <= 1.0f) continue;
+        const float d = along + across * 3.0f;
+        if (d < best_d) { best_d = d; best = i; }
+    }
+    return best;
+}
+
+// The page in the list's place; returns the focused control's explanation.
+const char *DrawControls(ImDrawList *dl, float x0, float x1, float y0, float h, float s, bool input) {
+    Ssx3Settings &st = S();
+    int *binds = st.binds[st.controls_profile];
+    const float size = kSmallSize * s, ph = 46.0f * s;
+    ImVec2 lo[kCtlCount], hi[kCtlCount], mid[kCtlCount];
+    int clicked = -1, rclicked = -1;
+    auto box = [&](int i, ImVec2 a, ImVec2 b) {
+        lo[i] = a;
+        hi[i] = b;
+        mid[i] = ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+        if (!input) return;
+        if (Hover(a, b)) {
+            if (MouseMoved()) g_cfocus = i;
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) clicked = i;
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) rclicked = i;
+        }
+    };
+    auto pill = [&](int i, float x, const char *t, bool chosen) {
+        const ImVec2 ts = Measure(g_font, size, t);
+        const ImVec2 a(x, y0), b(x + ts.x + 40.0f * s, y0 + ph);
+        box(i, a, b);
+        dl->AddRectFilled(a, b, chosen ? Col(kBar) : Col(kWhite, 0.55f), ph * 0.5f);
+        if (g_cfocus == i) dl->AddRect(a, b, Col(chosen ? kInk : kBar), ph * 0.5f, 0, 3.0f * s);
+        Text(dl, g_font, size, ImVec2(a.x + 20.0f * s, a.y + (ph - ts.y) * 0.5f), chosen ? kWhite : kInk, t);
+        return b.x;
+    };
+
+    // The top line: Profile [Xbox] [PS2] [Custom] .......... [Reset] [Vibration: On]
+    {
+        const ImVec2 ls = Measure(g_bold, size, "Profile");
+        Text(dl, g_bold, size, ImVec2(x0 + 14.0f * s, y0 + (ph - ls.y) * 0.5f), kBar, "Profile");
+        float x = x0 + 14.0f * s + ls.x + 18.0f * s;
+        for (int p = 0; p < SSX3_PROFILE_COUNT; ++p)
+            x = pill(kCtlProfiles + p, x, ssx3_profile_names[p], st.controls_profile == p) + 10.0f * s;
+        const char *vib = st.vibration ? "Vibration: on" : "Vibration: off";
+        const float vw = Measure(g_font, size, vib).x + 40.0f * s, rw = Measure(g_font, size, "Reset").x + 40.0f * s;
+        pill(kCtlVibration, x1 - vw, vib, false);
+        pill(kCtlReset, x1 - vw - 10.0f * s - rw, "Reset", false);
+    }
+
+    // Three cards: Riding, Grabs, Punch.
+    struct Card { const char *title; int first, count; float w; };
+    const Card cards[3] = {{"Riding", SSX3_ACT_JUMP, 4, 0.37f},
+                           {"Grabs", SSX3_ACT_METHOD, 4, 0.37f},
+                           {"Punch", SSX3_ACT_PUNCH_L, 2, 0.26f}};
+    const float gap = 16.0f * s, cy0 = y0 + ph + 18.0f * s, cy1 = y0 + h, cw_all = x1 - x0 - 2.0f * gap;
+    const float rh = (cy1 - cy0 - 44.0f * s) / 4.0f, bh = std::min(rh - 12.0f * s, 40.0f * s);
+    float cx = x0;
+    for (const Card &c : cards) {
+        const float cw = cw_all * c.w;
+        dl->AddRectFilled(ImVec2(cx, cy0), ImVec2(cx + cw, cy1), Col(kWhite, 0.45f), 18.0f * s);
+        Text(dl, g_bold, size, ImVec2(cx + 18.0f * s, cy0 + 8.0f * s), kBar, c.title);
+        for (int k = 0; k < c.count; ++k) {
+            const int act = c.first + k, i = kCtlActions + act;
+            const float ry = cy0 + 40.0f * s + k * rh;
+            const char *label = ssx3_action_names[act];
+            if (c.first == SSX3_ACT_PUNCH_L) label = k ? "Right" : "Left";
+            const ImVec2 ls = Measure(g_font, size, label);
+            Text(dl, g_font, size, ImVec2(cx + 18.0f * s, ry + (rh - ls.y) * 0.5f), kInk, label);
+            const float bx0 = cx + cw * (c.count == 2 ? 0.40f : 0.46f), bx1 = cx + cw - 14.0f * s;
+            const ImVec2 a(bx0, ry + (rh - bh) * 0.5f), b(bx1, ry + (rh + bh) * 0.5f);
+            box(i, a, b);
+            const bool waiting = g_listen == act, on = g_cfocus == i;
+            dl->AddRectFilled(a, b, waiting ? Col(kBar) : on ? Col(kBar, 0.85f) : Col(kWhite, 0.8f), bh * 0.5f);
+            if (waiting) {
+                const float pulse = 0.55f + 0.45f * std::sin(float(SDL_GetTicks() % 100000) * 0.008f);
+                const char *t = g_listen_bits ? "let go..." : "press...";
+                const ImVec2 ts = Measure(g_font, size, t);
+                Text(dl, g_font, size, ImVec2((a.x + b.x - ts.x) * 0.5f, a.y + (bh - ts.y) * 0.5f), ImVec4(1, 1, 1, pulse), t);
+            } else {
+                const float gh = bh - 10.0f * s, w = DrawBits(dl, binds[act], ImVec2(0, 0), gh, s, on, false);
+                DrawBits(dl, binds[act], ImVec2((a.x + b.x - w) * 0.5f, a.y + 5.0f * s), gh, s, on);
+            }
+        }
+        cx += cw + gap;
+    }
+
+    // Mouse and keys.
+    if (input) {
+        auto activate = [&](int i) {
+            if (i < kCtlReset) {
+                if (st.controls_profile != i) { st.controls_profile = i; Changed(); }
+            } else if (i == kCtlReset) {
+                int def[SSX3_ACT_COUNT];
+                ssx3_controls_preset(st.controls_profile, def);
+                if (memcmp(def, binds, sizeof def)) { memcpy(binds, def, sizeof def); Changed(); }
+            } else if (i == kCtlVibration) {
+                st.vibration = !st.vibration;
+                Changed();
+            } else {
+                Listen(i - kCtlActions);
+            }
+        };
+        if (clicked >= 0) { g_cfocus = clicked; activate(clicked); }
+        if (rclicked >= kCtlActions && binds[rclicked - kCtlActions]) {   // right click: no button
+            binds[rclicked - kCtlActions] = 0;
+            Changed();
+        }
+        const bool up = Pressed(ImGuiKey_UpArrow, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp);
+        const bool down = Pressed(ImGuiKey_DownArrow, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown);
+        const bool left = Pressed(ImGuiKey_LeftArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft);
+        const bool right = Pressed(ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight);
+        if (up || down || left || right)
+            g_cfocus = NavMove(mid, g_cfocus, left ? -1 : right ? 1 : 0, up ? -1 : down ? 1 : 0);
+        if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
+            ImGui::IsKeyPressed(ImGuiKey_Space, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false))
+            activate(g_cfocus);
+    }
+
+    static char help[400];
+    if (g_listen >= 0) {
+        snprintf(help, sizeof help,
+                 "Press the button for %s; hold two to use either. Back or Backspace: none. Start or Esc: cancel.",
+                 ssx3_action_names[g_listen]);
+    } else if (g_cfocus >= kCtlActions) {
+        const int act = g_cfocus - kCtlActions;
+        snprintf(help, sizeof help, "%s: press A or click, then the new button. Right click clears it.%s",
+                 ssx3_action_names[act],
+                 act >= SSX3_ACT_METHOD && act <= SSX3_ACT_INDY ? " Two grabs together make combos and ubers." : "");
+    } else {
+        snprintf(help, sizeof help, "%s", kCtlHelp[g_cfocus < kCtlReset ? 0 : g_cfocus - kCtlReset + 1]);
+    }
+    return help;
+}
+
+void Ask(bool restart) {
+    g_confirm = true;
+    g_confirm_restart = restart;
+    g_confirm_sel = 1;
+}
+void Confirmed() {
+    void (*fn)(void) = g_confirm_restart ? g_restart : g_quit;
+    if (fn) fn();
+}
+
+// "Quit SSX 3?" (or "Restart SSX 3?") over the panel: two lines, the chosen one on the bar.
 void DrawConfirm(ImDrawList *dl, ImVec2 wp, ImVec2 we, float s) {
     dl->AddRectFilled(wp, we, Col(ImVec4(0.02f, 0.06f, 0.12f, 0.55f)), 22.0f * s);
     const float w = 640.0f * s, h = 330.0f * s, x = (wp.x + we.x - w) * 0.5f, y = (wp.y + we.y - h) * 0.5f;
@@ -451,10 +717,11 @@ void DrawConfirm(ImDrawList *dl, ImVec2 wp, ImVec2 we, float s) {
     dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), Col(kWhite), 22.0f * s);
     ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(x, y), ImVec2(x + w, y + h),
                                                   Col(kSkyTL), Col(kSkyBR));
-    Text(dl, g_bold, kTitleSize * s * 0.8f, ImVec2(x + 40.0f * s, y + 26.0f * s), kInk, "Quit SSX 3?");
+    Text(dl, g_bold, kTitleSize * s * 0.8f, ImVec2(x + 40.0f * s, y + 26.0f * s), kInk,
+         g_confirm_restart ? "Restart SSX 3?" : "Quit SSX 3?");
     Text(dl, g_font, kHelpSize * s, ImVec2(x + 40.0f * s, y + 94.0f * s), kInkDim,
          "Progress since the last save is lost.");
-    const char *rows[2] = {"Quit game", "Cancel"};
+    const char *rows[2] = {g_confirm_restart ? "Restart game" : "Quit game", "Cancel"};
     for (int i = 0; i < 2; ++i) {
         const float ry = y + 150.0f * s + i * kRowH * s, rh = kRowH * s;
         const ImVec2 a(x + 30.0f * s, ry), b(x + w - 30.0f * s, ry + rh);
@@ -464,7 +731,7 @@ void DrawConfirm(ImDrawList *dl, ImVec2 wp, ImVec2 we, float s) {
         Text(dl, g_font, kRowSize * s, ImVec2((a.x + b.x - ts.x) * 0.5f, ry + (rh - ts.y) * 0.5f),
              g_confirm_sel == i ? kWhite : kInk, rows[i]);
         if (Clicked(a, b)) {
-            if (i == 0 && g_quit) g_quit();
+            if (i == 0) Confirmed();
             g_confirm = false;
         }
     }
@@ -481,7 +748,7 @@ void DrawMenu() {
     const float W = std::min(1200.0f * s, io.DisplaySize.x * 0.96f);
     const float head = 100.0f * s, tabs_y = head + 24.0f * s, tabs_h = 50.0f * s;
     const float list_y = tabs_y + tabs_h + 22.0f * s, list_h = kListRows * kRowH * s;
-    const float strip_y = list_y + list_h + 16.0f * s, strip_h = 112.0f * s;
+    const float strip_y = list_y + list_h + 16.0f * s, strip_h = 150.0f * s;
     const float H = strip_y + strip_h + 44.0f * s;
 
     ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - W) * 0.5f, (io.DisplaySize.y - H) * 0.5f), ImGuiCond_Always);
@@ -540,12 +807,15 @@ void DrawMenu() {
             x = b.x + 6.0f * s;
         }
         Shoulder(dl, ImVec2(x + 6.0f * s, y + 8.0f * s), tabs_h - 16.0f * s, "RB", s);
-        if (g_restart_needed) {
+        if (g_restart_needed) {   // a button: restarts the game (asked first)
             const char *t = "Restart to apply";
             const ImVec2 ts = Measure(g_font, kSmallSize * s, t);
             const ImVec2 a(R - ts.x - 28.0f * s, y + 8.0f * s), b(R, y + tabs_h - 8.0f * s);
-            dl->AddRectFilled(a, b, Col(kWarn), (b.y - a.y) * 0.5f);
-            Text(dl, g_font, kSmallSize * s, ImVec2(a.x + 14.0f * s, a.y + (b.y - a.y - ts.y) * 0.5f), kInk, t);
+            const bool hot = !g_confirm && g_listen < 0 && Hover(a, b);
+            dl->AddRectFilled(a, b, Col(hot ? kBar : kWarn), (b.y - a.y) * 0.5f);
+            Text(dl, g_font, kSmallSize * s, ImVec2(a.x + 14.0f * s, a.y + (b.y - a.y - ts.y) * 0.5f),
+                 hot ? kWhite : kInk, t);
+            if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) Ask(true);
         }
     }
 
@@ -554,7 +824,12 @@ void DrawMenu() {
     int &sel = g_sel[g_tab];
     sel = tab.count ? std::clamp(sel, 0, tab.count - 1) : 0;
     const float x0 = L - 14.0f * s, x1 = R;
-    if (tab.count == 0)
+    const bool controls = !strcmp(tab.name, "Controls");
+    if (g_listen >= 0 && !controls) g_listen = -1;
+    if (g_listen >= 0) PollListen();
+    const bool listening = g_listen >= 0;
+    const char *controls_help = controls ? DrawControls(dl, x0, x1, wp.y + list_y, list_h, s, !g_confirm && !listening) : nullptr;
+    if (tab.count == 0 && !controls)
         DrawKeys(dl, L, R, wp.y + list_y + 8.0f * s, s);
     // More rows than fit: the list scrolls with the chosen one; small arrows say there is more.
     static int first[8];
@@ -598,20 +873,24 @@ void DrawMenu() {
         float hx = we.x - 34.0f * s;
         const float hy = y + strip_h - hs - 22.0f * s;
         struct { const ImVec4 *c; const char *l, *t; } hints[] = {
-            {&kPadY, "Y", "Quit game"}, {&kPadB, "B", "Close"}, {&kPadA, "A", "Change"}};
+            {&kPadY, "Y", "Quit game"}, {&kPadX, "X", "Restart"}, {&kPadB, "B", "Close"}, {&kPadA, "A", "Change"}};
         for (auto &h : hints) {
+            if (h.l[0] == 'X' && !g_restart_needed) continue;
             const float w = PadHint(dl, ImVec2(0, 0), *h.c, h.l, h.t, hs, s, false);
             hx -= w;
             PadHint(dl, ImVec2(hx, hy), *h.c, h.l, h.t, hs, s);
-            if (!g_confirm && h.l[0] == 'Y' && Clicked(ImVec2(hx, hy), ImVec2(hx + w, hy + hs * 1.2f))) {
-                g_confirm = true;
-                g_confirm_sel = 1;
-            }
+            if (!g_confirm && !listening && (h.l[0] == 'Y' || h.l[0] == 'X') &&
+                Clicked(ImVec2(hx, hy), ImVec2(hx + w, hy + hs * 1.2f)))
+                Ask(h.l[0] == 'X');
             hx -= 30.0f * s;
         }
-        const char *help = tab.count ? tab.items[sel].help
+        const char *help = controls ? controls_help : tab.count ? tab.items[sel].help
                                      : "The keyboard plays as the controller. F1 or Esc opens and closes this menu.";
-        Text(dl, g_font, hs, ImVec2(L, y + 18.0f * s), kWhite, help, (we.x - 60.0f * s) - L);
+        // Above the hints, never into them: a longer explanation gets smaller type to fit.
+        const float tw = (we.x - 60.0f * s) - L, room = hy - (y + 14.0f * s) - 8.0f * s;
+        float ts = hs;
+        while (ts > hs * 0.7f && Measure(g_font, ts, help, tw).y > room) ts *= 0.95f;
+        Text(dl, g_font, ts, ImVec2(L, y + 14.0f * s), kWhite, help, tw);
     }
 
     if (g_confirm) DrawConfirm(dl, wp, we, s);
@@ -625,12 +904,15 @@ void DrawMenu() {
                         ImGui::IsKeyPressed(ImGuiKey_Space, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false);
     const bool back = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
     bool close = false;
-    if (g_confirm) {
+    if (listening || g_listen >= 0) {
+        // a box waits for buttons: the menu's own keys are its until then
+    } else if (g_confirm) {
         if (up || down) g_confirm_sel ^= 1;
-        if (accept && g_confirm_sel == 0 && g_quit) g_quit();
+        if (accept && g_confirm_sel == 0) Confirmed();
         if (accept || back) g_confirm = false;
     } else {
-        if (tab.count && up) sel = (sel + tab.count - 1) % tab.count;
+        if (controls) { /* DrawControls moved and chose */ }
+        else if (tab.count && up) sel = (sel + tab.count - 1) % tab.count;
         if (tab.count && down) sel = (sel + 1) % tab.count;
         if (tab.count && (left || right)) Change(tab.items[sel], left ? -1 : +1, false);
         if (tab.count && accept) Change(tab.items[sel], +1, true);
@@ -639,10 +921,10 @@ void DrawMenu() {
             g_tab = (g_tab + ntabs - 1) % ntabs;
         else if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || ImGui::IsKeyPressed(ImGuiKey_Tab, false))
             g_tab = (g_tab + 1) % ntabs;
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)) {
-            g_confirm = true;
-            g_confirm_sel = 1;
-        }
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)) Ask(false);
+        if (g_restart_needed && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, false) ||
+                                 ImGui::IsKeyPressed(ImGuiKey_R, false)))
+            Ask(true);
         close = back;
     }
 
@@ -828,11 +1110,13 @@ const Nv2aVkOverlay kOverlay = {OverlayInit, OverlayEvent, OverlayDraw, OverlayA
 
 }  // namespace
 
-extern "C" void ssx3_menu_install(void (*quit)(void)) {
+extern "C" void ssx3_menu_install(void (*quit)(void), void (*restart)(void)) {
     g_quit = quit;
+    g_restart = restart;
     g_vsync_start = g_ssx3_settings.vsync;
     g_widescreen_start = g_ssx3_settings.widescreen;
     g_interp_start = g_ssx3_settings.interpolation;
     g_hdtex_start = g_ssx3_settings.hd_textures;
+    memcpy(g_binds_start, g_ssx3_settings.binds[g_ssx3_settings.controls_profile], sizeof g_binds_start);
     nv2a_vk_set_overlay(&kOverlay);
 }

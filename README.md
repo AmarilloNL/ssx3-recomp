@@ -17,7 +17,7 @@
 </div>
 
 > [!NOTE]
-> **Version 1.1.0.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.2.0.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!WARNING]
@@ -41,7 +41,7 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🚀 **Smooth on fast screens** | Frame interpolation (beta) for 100 Hz and faster screens: a frame drawn between each two the game makes (F1 > Display). |
 | 🖥️ **Sharper picture** | Render at 1x to 4x the original 640 x 480, with FXAA, SMAA or MSAA and up to 16x texture filtering. |
 | 📐 **16:9 widescreen** | The game's own widescreen mode. Menus are stretched, as on a widescreen TV; movies stay 4:3. |
-| 🎮 **Controllers and keyboard** | Controllers with vibration, and the keyboard (its layout is in the settings menu). Optional PS2 layout: grabs on the four shoulder buttons. |
+| 🎮 **Controllers and keyboard** | Controllers with vibration, and the keyboard (its layout is in the settings menu). Button layouts in F1 > Controls: Xbox, PS2 and Custom, each one yours to change. |
 | 🖼️ **HD texture packs** | Put a pack in `userdata\textures` and the game draws its pictures instead of its own, PCSX2 packs of the PS2 release included. F1 can save the game's textures for making one. |
 | 🧪 **Cheats** | F1 > Cheats: unlimited boost, max uber and super uber, max stats, all gear, infinite money, unlock all, no knockdowns, head start, fast recovery and Super AI. |
 | 🔊 **Sound** | The game's 5.1 mix, down to stereo on both speakers. |
@@ -56,6 +56,13 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 **Being worked on**
 
 - [ ] Frame interpolation out of beta: the rider in tricks, drops to 30 fps in Metro City, the rider select flashing
+
+**Done in 1.2.0**
+
+- [x] Button mapping: Xbox, PS2 and Custom layouts in F1 > Controls, every button action changeable
+- [x] PS2 layout: the grab pairs for ubers on L1 + L2 and R1 + R2, as on the PS2
+- [x] Restart button in F1 when a change needs a restart
+- [x] Settings explanations no longer run into the button hints
 
 **Done in 1.1.0**
 
@@ -108,7 +115,7 @@ Press **F1** (or **Back + Start** on a controller) in the game.
 | **Display** | Windowed, borderless or fullscreen · aspect ratio 4:3 or 16:9 · VSync · FPS counter |
 | **Graphics** | Render resolution 1x to 4x · anti-aliasing (FXAA, SMAA, MSAA 2x / 4x) · texture filtering · HD textures · dump textures |
 | **Audio** | Volume |
-| **Controls** | Vibration |
+| **Controls** | Profile (Xbox, PS2, Custom) · the button of each action: jump, boost, handplant, tweak, the four grabs, punches · vibration |
 | **Keyboard** | What each key does |
 
 | Key | Controller | Does |
