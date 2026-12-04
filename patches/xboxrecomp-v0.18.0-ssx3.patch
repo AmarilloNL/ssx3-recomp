@@ -981,7 +981,7 @@ index 87788ed..fd64717 100644
   * submitting work; the executor must also be enabled (RECOMP_PB_EXEC). */
  void nv2a_backend_register(const Nv2aBackend *backend);
 diff --git a/src/kernel/nv2a_pb_exec.c b/src/kernel/nv2a_pb_exec.c
-index 57e8f8e..1ddf844 100644
+index 57e8f8e..d79d857 100644
 --- a/src/kernel/nv2a_pb_exec.c
 +++ b/src/kernel/nv2a_pb_exec.c
 @@ -117,6 +117,8 @@ static int surface_hits_image(uint32_t base, uint32_t bytes)
@@ -1353,7 +1353,20 @@ index 57e8f8e..1ddf844 100644
      if (batch_uses_program() || batch_is_ffp()) {
          raster_batch_program();
          return;
-@@ -3929,6 +4254,20 @@ static int imm_vertex_method(uint32_t method, uint32_t param)
+@@ -3628,9 +3953,10 @@ static void draw_primitive(void)
+ 
+     if (!s_gpu.prim || !s_gpu.idx_count)
+         return;
++    /* No log line here: a "[GPU] draw #N" every 200 draws was 3 to 6 lines a frame on this, the GPU
++     * thread, each write to the unbuffered log 1 to 25 ms -- up to 5.5 ms of a 16.7 ms frame, and the
++     * title waits for this thread (SSX 3, Metro City: drops below 60 fps). */
+     s_gpu.draws++;
+-    if ((s_gpu.draws % 200) == 0)
+-        fprintf(stderr, "  [GPU] draw #%u\n", s_gpu.draws);
+     s_gpu.verts += s_gpu.idx_count;
+ 
+     /* How many batches carry coordinates at all, and what range they span.
+@@ -3929,6 +4255,20 @@ static int imm_vertex_method(uint32_t method, uint32_t param)
      float *a;
      v.u = param;
  
@@ -1374,7 +1387,7 @@ index 57e8f8e..1ddf844 100644
      if (method >= NV097_SET_VERTEX4F && method < NV097_SET_VERTEX4F + 16) {
          c = (method - NV097_SET_VERTEX4F) / 4;
          s_gpu.imm_attr[0][c] = v.f;
-@@ -4182,7 +4521,10 @@ int nv2a_pb_exec_constant_word(uint32_t method, uint32_t param)
+@@ -4182,7 +4522,10 @@ int nv2a_pb_exec_constant_word(uint32_t method, uint32_t param)
      }
      if (!on || !s_exec_inited)
          return 0;
@@ -1386,7 +1399,7 @@ index 57e8f8e..1ddf844 100644
      nv2a_vsh_constant_word(param);
      return 1;
  }
-@@ -4192,6 +4534,10 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4192,6 +4535,10 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
      /* BACK_END_WRITE_SEMAPHORE_RELEASE. The title's pointer already names the
       * semaphore word; SET_SEMAPHORE_OFFSET is not added (in X-Men Legends it
       * held 0xFF000000 at times, which put the write outside guest memory). */
@@ -1397,7 +1410,7 @@ index 57e8f8e..1ddf844 100644
      if (subch == 0 && method == 0x1D70 && s_sem_va) {
          uint8_t *mem = (uint8_t *)xbox_GetMemoryOffset();
          *(volatile uint32_t *)(mem + s_sem_va) = param;
-@@ -4210,12 +4556,19 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4210,12 +4557,19 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
              int i;
              for (i = 0; i < NV_VERTEX_ATTRS; i++)
                  s_gpu.imm_attr[i][3] = 1.0f;
@@ -1419,7 +1432,7 @@ index 57e8f8e..1ddf844 100644
      /* Bring-up: the first parameters each surface method carries. A wrong
       * pitch or clip is indistinguishable from a method never arriving unless
       * the values are visible. Cached: this runs for every method, and an
-@@ -4280,7 +4633,12 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4280,7 +4634,12 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
       * enter it. So for a mirrored fence the latch carries the mirror's fence
       * bits and the marker's address, which is what a GPU that had consumed
       * everything would report. */
