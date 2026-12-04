@@ -370,23 +370,30 @@ void ssx3_movie_present(void)
     ssx3_movie_show(g_ecx);
 }
 
-/* The game's half-rate flag (sub_000A62F0 reads it; sub_000CC8F0 sets it each
- * frame from the number of players and the area): on the console SSX 3 drops
- * to 30 fps in split screen and a few heavy places (Metro City's tunnel).
- * Its normal mode is 60, and a PC has the headroom, so the getter answers
- * "not half rate" and the game stays in that mode. SSX3_FPS30=1 keeps the
- * original drops. */
+/* The game's 30 fps lock: a byte at +0x38 of its main loop's object ([ssx3_main_loop]; the loop is
+ * sub_001AD880 in the European release). While it is on, the loop draws only every second 60 Hz tick
+ * (the game itself still steps every tick, two steps a frame). The race's per-frame update
+ * (sub_000CC8F0) turns it on with two players (split screen) and, with one, while a course value goes
+ * over 0.9: parts of a course marked for 30 fps (Metro City's tunnel), the console's way through its
+ * heavy places. Its normal mode is 60 and a PC has the headroom, so right after that update this
+ * puts the lock off again, before the loop reads it. SSX3_FPS30=1 keeps the original drops.
+ * (It sat on a getter of that byte, sub_000A62F0, which nothing calls: the loop reads the byte
+ * itself, and the game kept dropping to 30 for 20 seconds at a time.) */
 void ssx3_half_rate(void)
 {
     static int keep30 = -1, said;
-    volatile uint8_t *flag = (volatile uint8_t *)((uintptr_t)g_xbox_mem_offset + g_ecx + 0x38);
+    uint32_t loop = SSX3_MEM32(ssx3_main_loop);
+    volatile uint8_t *flag;
+    if (!loop)
+        return;
+    flag = (volatile uint8_t *)((uintptr_t)g_xbox_mem_offset + loop + 0x38);
     if (keep30 < 0) {
         const char *e = getenv("SSX3_FPS30");
         keep30 = e && *e == '1';
     }
     if (*flag && !said) {
         said = 1;
-        fprintf(stderr, "[FPS] the game asked for its 30 fps mode (split screen or a heavy area)%s\n",
+        fprintf(stderr, "[FPS] the game asked for its 30 fps mode (split screen or a course area)%s\n",
                 keep30 ? "" : "; kept at 60");
     }
     if (!keep30) *flag = 0;

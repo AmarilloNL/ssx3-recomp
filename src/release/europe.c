@@ -16,8 +16,10 @@ void sub_00234BE0(void) { ssx3_block_on_time(); sub_00234BE0_gen(); }
 /* the movie player's present (called by sub_001717B0) */
 void sub_00171410_enter(void) { ssx3_movie_present(); }
 
-/* the half-rate getter (sub_000CC8F0 sets the flag) */
-void sub_000A62F0_enter(void) { ssx3_half_rate(); }
+/* the race's per-frame update, which sets the main loop's 30 fps lock; the loop's object pointer (made by sub_001AD580) */
+extern void sub_000CC8F0_gen(void);
+void sub_000CC8F0(void) { sub_000CC8F0_gen(); ssx3_half_rate(); }
+const uint32_t ssx3_main_loop = 0x003A930Cu;
 
 /* the rule flags (My Rules; bit 0 "Unlimited boost"; read by sub_00011B80..sub_00011BB0 and the rule checks) */
 const uint32_t ssx3_rule_flags = 0x00367FB4u;
