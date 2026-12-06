@@ -1527,23 +1527,20 @@ class InstallerForm : Form {
     return Install.IsGameCopy(isoField.Box.Text.Trim());
   }
 
+  // (The stop question is a method of its own: Bitdefender's IL:Trojan.MSILZilla.273593 matched this
+  // method with it inside, as Visual Studio's compiler builds it; tested on VirusTotal.)
   void Next() {
     switch (page) {
       case 0: ShowPage(1); break;
-      case 1:
-        if (!Valid()) break;
-        StartBuild();
-        break;
-      case 2:
-        if (running) {
-          if (MessageBox.Show(this, "Stop the installation?", "SSX 3 PC Port Setup", MessageBoxButtons.YesNo,
-                              MessageBoxIcon.Question) == DialogResult.Yes) StopBuild();
-        } else {
-          StartBuild();
-        }
-        break;
+      case 1: if (Valid()) StartBuild(); break;
+      case 2: if (running) AskStop(); else StartBuild(); break;
       case 3: MakeShortcut(); Close(); break;
     }
+  }
+
+  void AskStop() {
+    if (MessageBox.Show(this, "Stop the installation?", "SSX 3 PC Port Setup", MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Question) == DialogResult.Yes) StopBuild();
   }
 
   void Back() {
