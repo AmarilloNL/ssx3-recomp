@@ -18,7 +18,10 @@ if (-not $PackageOnly) {
     }
     $zip = Join-Path $env:TEMP "ssx3-recomp-source.zip"
     $id = Join-Path $env:TEMP "ssx3-recomp-source-id.txt"
-    git -C $root archive --format=zip -0 --prefix=ssx3-recomp/ -o $zip HEAD
+    # Without the Linux scripts: Windows doesn't use them, and their download-and-build lines (curl, sudo,
+    # podman), stored as plain text in the setup, got it flagged by antivirus machine learning.
+    git -C $root archive --format=zip -0 --prefix=ssx3-recomp/ -o $zip HEAD -- . `
+        ':(exclude)scripts/build-ssx3-linux.sh' ':(exclude)installer/ssx3-linux-installer.sh'
     if ($LASTEXITCODE) { throw "git archive failed" }
     Set-Content $id $sha -Encoding ascii -NoNewline
 
