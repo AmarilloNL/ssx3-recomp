@@ -17,7 +17,7 @@
 </div>
 
 > [!NOTE]
-> **Version 1.3.0, now also for Linux and Steam Deck.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.3.1, now also for Linux and Steam Deck.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!WARNING]
