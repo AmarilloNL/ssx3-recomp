@@ -17,14 +17,12 @@
 </div>
 
 > [!NOTE]
-> **Version 1.2.0.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.3.0, now also for Linux and Steam Deck.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!WARNING]
-> **Frame interpolation is in beta**, so issues are likely while it is on: a faint second image of
-> your rider in tricks, short drops to 30 fps in busy places such as Metro City, and the screen
-> flashing on the rider select. Turn it off in **F1 > Display > Frame interpolation** if it bothers
-> you; everything else stays the same.
+> **Frame interpolation is in beta**: the screen can still flash on the rider select while it is on.
+> Turn it off in **F1 > Display > Frame interpolation** if it bothers you; everything else stays the same.
 
 > [!CAUTION]
 > **You need your own copy of SSX 3**, dumped from your own disc. This repository contains no
@@ -46,6 +44,7 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🧪 **Cheats** | F1 > Cheats: unlimited boost, max uber and super uber, max stats, all gear, infinite money, unlock all, no knockdowns, head start, fast recovery and Super AI. |
 | 🔊 **Sound** | The game's 5.1 mix, down to stereo on both speakers. |
 | ⚙️ **Settings menu** | F1 (or Back + Start) in the game. Every change is saved at once. |
+| 🐧 **Linux and Steam Deck** | The same game built natively for Linux, and on a Steam Deck in a container, so SteamOS stays as it is. |
 
 ## 🗺️ To-do
 
@@ -55,7 +54,14 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 
 **Being worked on**
 
-- [ ] Frame interpolation out of beta: the rider in tricks, drops to 30 fps in Metro City, the rider select flashing
+- [ ] Frame interpolation out of beta: the rider select flashing
+
+**Done in 1.3.0**
+
+- [x] Linux and Steam Deck
+- [x] Frame interpolation: no second image of the rider in tricks, no cracks, holes or floating pieces in the level
+- [x] Metro City no longer drops to 30 fps
+- [x] HD texture packs: no more black patches on the slopes, and snow with tracks, ripples or rocks keeps that detail
 
 **Done in 1.2.0**
 
@@ -192,9 +198,7 @@ container: `podman rmi $(podman images -q ssx3-build)`.
 - **60 fps only:** SSX 3 runs its game at 60 steps a second, so a higher frame rate would make the whole game faster.
 - Split screen at 60 fps hasn't been tested with two controllers yet.
 - Very rarely, a race stays on **Loading...** (cause not found yet). Restarting the game helps.
-- **Frame interpolation is in beta:** your rider can leave a faint second image in tricks, busy places
-  (Metro City) can drop to 30 fps for a while, and the rider select can flash. Off in F1 > Display.
-- A short drop to 30 fps in Metro City can also happen with frame interpolation off.
+- **Frame interpolation is in beta:** the rider select can flash. Off in F1 > Display.
 - **Linux and Steam Deck are new:** tested on one Linux PC (CachyOS, NVIDIA); the Steam Deck build
   hasn't been tried on a real Deck yet.
 
