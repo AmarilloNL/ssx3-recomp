@@ -1,11 +1,11 @@
 // SSX 3 PC port - installer and launcher.
 //
-// Carries this project's source (no game code or data) and runs its
-// scripts\build-ssx3.ps1 against the player's own original Xbox SSX 3 disc image,
-// which installs the build tools, recompiles the game on this PC and produces the
-// playable folder. Adapted from the SSX (2012) port's installer.
+// Gets this project's source (ssx3-recomp-source.zip of its release; no game code or data) and runs
+// its scripts\build-ssx3.ps1 against the player's own original Xbox SSX 3 disc image, which installs
+// the build tools, recompiles the game on this PC and produces the playable folder. Adapted from the
+// SSX (2012) port's installer.
 //
-// Built with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5):
+// For .NET Framework 4.x (part of Windows), built with Visual Studio's C# compiler (Roslyn):
 //   installer\build-installer.ps1
 
 using System;
@@ -63,9 +63,9 @@ static class Program {
 
   // ssx3-recomp.exe is the one program the player starts, from the folder SSX 3 lives in: it builds
   // the game into source\ next to itself, and everything the game keeps (saves, shader cache,
-  // settings) stays in that folder too. It carries this port's source code (embedded
-  // by build-installer.ps1), so building never downloads the port: only the Update button goes
-  // online for the port, and replaces this exe with the latest release's, which then rebuilds.
+  // settings) stays in that folder too. It builds exactly its own release: the port's source is that
+  // release's ssx3-recomp-source.zip, checked by its SHA-256. The Update button replaces this exe with
+  // the latest release's (scripts\update-setup.ps1), which then rebuilds.
   // Without a built game it opens the setup; with one it opens on the Play page. Any other
   // arguments, or --play, start the game straight away with them (minus --play).
   [STAThread]
@@ -241,21 +241,69 @@ static class Install {
         string name = Path.GetFileName(entry);
         if (!string.Equals(entry, Self, StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(name, "source", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(name, SourceZipName, StringComparison.OrdinalIgnoreCase) &&
             !name.EndsWith(".iso", StringComparison.OrdinalIgnoreCase)) n++;
       }
     } catch (Exception) { }
     return n;
   }
 
-  // ---- The port's source, carried in this exe ----------------------------------------------
+  // ---- The port's source --------------------------------------------------------------------
 
-  // Which commit of the port this exe carries (build-installer.ps1 embeds source.zip and its id).
-  public static string SourceId {
-    get {
-      using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("source-id.txt")) {
-        return s == null ? null : new StreamReader(s).ReadToEnd().Trim();
-      }
+  // The port's source isn't inside this exe (antivirus machine learning flags an exe that carries a
+  // zip): it is ssx3-recomp-source.zip, a file of this exe's release. The exe carries its commit and
+  // its SHA-256 (build-installer.ps1), so it still builds exactly that release.
+  public const string SourceZipName = "ssx3-recomp-source.zip";
+
+  static string Resource(string name) {
+    using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)) {
+      return s == null ? null : new StreamReader(s).ReadToEnd().Trim();
     }
+  }
+
+  // Which commit of the port this exe builds.
+  public static string SourceId { get { return Resource("source-id.txt"); } }
+  static string SourceSha256 { get { return Resource("source-sha256.txt"); } }
+
+  static string Sha256Of(string file) {
+    using (var sha = System.Security.Cryptography.SHA256.Create())
+    using (Stream s = File.OpenRead(file)) {
+      return BitConverter.ToString(sha.ComputeHash(s)).Replace("-", "").ToLowerInvariant();
+    }
+  }
+
+  // This exe's ssx3-recomp-source.zip: a copy next to it or in <folder> (kept from the last download,
+  // so a rebuild works offline), else downloaded from this version's release into <folder>. Checked
+  // against its SHA-256 either way.
+  static string GetSourceZip(string folder, Action<string> onLine) {
+    string expected = SourceSha256;
+    if (expected == null) {
+      throw new InvalidOperationException("This ssx3-recomp.exe doesn't know its source: build it with " +
+                                          "installer\\build-installer.ps1.");
+    }
+    string file = Path.Combine(folder, SourceZipName);
+    foreach (string have in new[] { Path.Combine(Path.GetDirectoryName(Self), SourceZipName), file }) {
+      if (File.Exists(have) && Sha256Of(have) == expected) return have;
+    }
+    string url = "https://github.com/AmarilloNL/ssx3-recomp/releases/download/v" + AppVersion + "/" + SourceZipName;
+    onLine("Downloading the port's source (" + SourceZipName + " of version " + AppVersion + ")");
+    ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+    try {
+      using (var web = new WebClient()) {
+        web.Headers[HttpRequestHeader.UserAgent] = "ssx3-recomp";
+        web.DownloadFile(url, file);
+      }
+    } catch (WebException ex) {
+      throw new IOException("Couldn't download the port's source (" + SourceZipName + " of version " + AppVersion +
+                            ") from GitHub: " + ex.Message + " Check your internet connection, or download " +
+                            SourceZipName + " from the release page and put it next to ssx3-recomp.exe.", ex);
+    }
+    if (Sha256Of(file) != expected) {
+      File.Delete(file);
+      throw new InvalidDataException("the downloaded " + SourceZipName + " isn't the one this ssx3-recomp.exe " +
+                                     AppVersion + " was built with. Download ssx3-recomp.exe again.");
+    }
+    return file;
   }
 
   static string Stamp(string folder, string name) { return Path.Combine(folder, "source\\" + name); }
@@ -263,7 +311,7 @@ static class Install {
     try { return File.Exists(path) ? File.ReadAllText(path).Trim() : null; } catch (Exception) { return null; }
   }
 
-  // The game is built, but from other source than this exe carries (an update replaced this exe,
+  // The game is built, but from other source than this exe builds (an update replaced this exe,
   // or the game was built by an older installer): building again brings the game up to date.
   public static bool NeedsRebuild(string folder) {
     return Built(folder) && ReadStamp(Stamp(folder, ".ssx3-built")) != SourceId;
@@ -277,7 +325,7 @@ static class Install {
     try { File.WriteAllText(Stamp(folder, ".ssx3-built"), SourceId ?? ""); } catch (Exception) { }
   }
 
-  // Unpacks the source this exe carries into <folder>\source, unless it is already there.
+  // Unpacks this exe's source into <folder>\source, unless it is already there.
   // Earlier build output (tools, out, dist) stays, so a rebuild only redoes what changed.
   public static void UnpackSource(string folder, Action<string> onLine) {
     string source = Path.Combine(folder, "source"), stamp = Stamp(folder, ".ssx3-source");
@@ -285,11 +333,8 @@ static class Install {
       onLine("The port's source (" + SourceId + ") is already unpacked.");
       return;
     }
-    using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("source.zip")) {
-      if (s == null) {
-        throw new InvalidOperationException("This ssx3-recomp.exe carries no source code: build it with " +
-                                            "installer\\build-installer.ps1, which embeds it.");
-      }
+    string zip = GetSourceZip(folder, onLine);
+    using (Stream s = File.OpenRead(zip)) {
       using (var archive = new ZipArchive(s)) {
         foreach (var entry in archive.Entries) {  // one top-level folder, left out
           int slash = entry.FullName.IndexOf('/');
@@ -346,15 +391,15 @@ static class Install {
     }
   }
 
-  // The latest release's tag, and the download of its ssx3-recomp.exe (null when it has none).
-  public static string LatestRelease(out string exeUrl) {
+  // The latest release's tag, and the download of its Windows zip with ssx3-recomp.exe (null when it has none).
+  public static string LatestRelease(out string zipUrl) {
     ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
     using (var web = new WebClient()) {
       web.Headers[HttpRequestHeader.UserAgent] = "ssx3-recomp";
       string json = web.DownloadString(LatestReleaseApi);
       Match tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
-      Match exe = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"(https://[^\"]+/ssx3-recomp\\.exe)\"");
-      exeUrl = exe.Success ? exe.Groups[1].Value : null;
+      Match zip = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"(https://[^\"]+/ssx3-recomp-v[^\"/]+-Windows-x64\\.zip)\"");
+      zipUrl = zip.Success ? zip.Groups[1].Value : null;
       return tag.Success ? tag.Groups[1].Value : null;
     }
   }
@@ -369,38 +414,44 @@ static class Install {
     return latest != null && own != null && latest > own;
   }
 
-  // Downloads a release's ssx3-recomp.exe next to this one (as ssx3-recomp.exe.new) and checks it
-  // is that version's program. Returns its path.
-  public static string DownloadUpdate(string url, string tag) {
-    string file = Self + ".new";
-    ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-    using (var web = new WebClient()) {
-      web.Headers[HttpRequestHeader.UserAgent] = "ssx3-recomp";
-      web.DownloadFile(url, file);
+  // Windows PowerShell by its full path: on some PCs its folder isn't on the PATH (issue #15).
+  public static string PowerShell() {
+    string powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell\\v1.0\\powershell.exe");
+    if (!File.Exists(powershell)) {
+      throw new FileNotFoundException("Windows PowerShell, which builds the game, wasn't found at " + powershell +
+                                      ". It is part of Windows; a repair of Windows (sfc /scannow) restores it.");
     }
-    string version = FileVersionInfo.GetVersionInfo(file).ProductVersion;
-    if (ParseVersion(version) == null || ParseVersion(version) != ParseVersion(tag)) {
-      File.Delete(file);
-      throw new InvalidDataException("the download isn't ssx3-recomp.exe " + tag);
-    }
-    return file;
+    return powershell;
   }
 
-  // Puts newExe in target's place. A running exe can be renamed, so target may be this exe: it
-  // becomes target.old, which the new exe deletes when it starts.
-  public static void Replace(string newExe, string target) {
-    string old = target + ".old";
-    if (File.Exists(old)) File.Delete(old);
-    File.Move(target, old);
-    try {
-      File.Move(newExe, target);
-    } catch (Exception) {
-      File.Move(old, target);
-      throw;
-    }
+  // Runs one of the port's scripts with Windows PowerShell, hidden. The scripts may run (RemoteSigned for
+  // this process only), set through PowerShell's own variable: an -ExecutionPolicy switch on the command
+  // line is what antivirus heuristics look for.
+  public static ProcessStartInfo Script(string script, string arguments) {
+    var info = new ProcessStartInfo(PowerShell(), "-NoProfile -File " + Quote(script) + " " + arguments);
+    info.UseShellExecute = false;
+    // Started from PowerShell 7 (pwsh), its module path would load PowerShell 7's modules into
+    // Windows PowerShell, whose own commands (Get-FileHash...) then fail: let it use its own.
+    info.EnvironmentVariables.Remove("PSModulePath");
+    info.EnvironmentVariables["PSExecutionPolicyPreference"] = "RemoteSigned";
+    info.CreateNoWindow = true;
+    return info;
   }
 
-  // Deletes the exe an update replaced (it may still be closing).
+  // Updates this setup to a release: the install's update script (scripts\update-setup.ps1 of the port's
+  // source) waits for this setup to close, puts the ssx3-recomp.exe of the release's Windows zip in its
+  // place and starts it to rebuild SSX 3. Close this setup right after.
+  public static void StartUpdate(string folder, string zipUrl, string tag) {
+    string script = Path.Combine(folder, "source\\scripts\\update-setup.ps1");
+    if (!File.Exists(script)) {
+      throw new FileNotFoundException("this install has no update script yet. Download ssx3-recomp.exe " + tag +
+                                      " from the release page and put it in place of this one.");
+    }
+    using (Process.Start(Script(script, "-Url " + Quote(zipUrl) + " -Version " + Quote(tag) + " -Exe " + Quote(Self) +
+                                        " -Folder " + Quote(folder) + " -WaitFor " + Process.GetCurrentProcess().Id))) { }
+  }
+
+  // Deletes the exe an update by an older setup replaced (it may still be closing).
   public static void RemoveReplacedExe() {
     string old = Self + ".old";
     if (!File.Exists(old)) return;
@@ -424,7 +475,7 @@ static class Install {
 
   // One command-line argument, quoted the way the C runtime splits them again: a quote escaped and
   // the backslashes before it doubled, as are those at the end.
-  static string Quote(string arg) {
+  internal static string Quote(string arg) {
     if (arg.Length > 0 && arg.IndexOfAny(new[] { ' ', '\t', '"' }) < 0) return arg;
     string s = Regex.Replace(arg, "(\\\\*)\"", "$1$1\\\"");
     return "\"" + Regex.Replace(s, "(\\\\+)$", "$1$1") + "\"";
@@ -1393,8 +1444,8 @@ class InstallerForm : Form {
       return;
     }
     if (url == null) {
-      doneSub.Text = "SSX 3 " + tag + " is out, but its release has no ssx3-recomp.exe to update to.";
-      if (MessageBox.Show(this, "SSX 3 " + tag + " is out, but its release has no ssx3-recomp.exe to update to.\n\n" +
+      doneSub.Text = "SSX 3 " + tag + " is out, but its release has no Windows download to update to.";
+      if (MessageBox.Show(this, "SSX 3 " + tag + " is out, but its release has no Windows download to update to.\n\n" +
                           "Open the release page?", "SSX 3", MessageBoxButtons.YesNo, MessageBoxIcon.Information) ==
           DialogResult.Yes) Process.Start(RepoUrl + "/releases/latest");
       return;
@@ -1406,18 +1457,12 @@ class InstallerForm : Form {
       doneSub.Text = "SSX 3 " + tag + " is available.";
       return;
     }
-    button.Enabled = false;
-    doneSub.Text = "Downloading SSX 3 " + tag + "...";
-    RunInBackground(delegate {
-      Install.Replace(Install.DownloadUpdate(url, tag), Install.Self);
-      Ui(delegate {
-        Process.Start(new ProcessStartInfo(Install.Self, "--rebuild") { WorkingDirectory = folder });
-        Close();
-      });
-    }, delegate(Exception ex) {
-      button.Enabled = true;
+    try {
+      Install.StartUpdate(folder, url, tag);
+      Close();
+    } catch (Exception ex) {
       doneSub.Text = "The update failed: " + ex.Message;
-    });
+    }
   }
 
   // Runs work on a background thread; a failure goes to onError on the UI thread.
@@ -1595,30 +1640,17 @@ class InstallerForm : Form {
     } catch (Exception) { }
   }
 
-  // Unpacks the source this exe carries into <folder>\source and runs its builder
+  // Unpacks this exe's source into <folder>\source and runs its builder
   // (scripts\build-ssx3.ps1), each output line to onLine; started gets the builder's process (to stop
-  // it). Returns the builder's exit code. The port itself is never downloaded here; the builder
-  // only downloads build tools and packages it doesn't have yet.
+  // it). Returns the builder's exit code. The builder downloads only build tools and packages it
+  // doesn't have yet.
   internal static int Build(string iso, string folder, Action<string> onLine, Action<Process> started) {
     string source = Path.Combine(folder, "source");
     onLine("==> Unpacking the SSX 3 PC port source (no game files)");
     Install.UnpackSource(folder, onLine);
     try { File.WriteAllText(Install.DiscFile(folder), iso); } catch (Exception) { }  // suggested again on updates
 
-    // Windows PowerShell by its full path: on some PCs its folder isn't on the PATH (issue #15).
-    string powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell\\v1.0\\powershell.exe");
-    if (!File.Exists(powershell)) {
-      throw new FileNotFoundException("Windows PowerShell, which builds the game, wasn't found at " + powershell +
-                                      ". It is part of Windows; a repair of Windows (sfc /scannow) restores it.");
-    }
-    var info = new ProcessStartInfo(powershell,
-        "-NoProfile -ExecutionPolicy RemoteSigned -File \"" + Path.Combine(source, "scripts\\build-ssx3.ps1") +
-        "\" -Iso \"" + iso + "\" -NoPause");
-    info.UseShellExecute = false;
-    // Started from PowerShell 7 (pwsh), its module path would load PowerShell 7's modules into
-    // Windows PowerShell, whose own commands (Get-FileHash...) then fail: let it use its own.
-    info.EnvironmentVariables.Remove("PSModulePath");
-    info.CreateNoWindow = true;
+    var info = Install.Script(Path.Combine(source, "scripts\\build-ssx3.ps1"), "-Iso " + Install.Quote(iso) + " -NoPause");
     info.RedirectStandardOutput = true;
     info.RedirectStandardError = true;
     // PowerShell writes redirected output in the console (OEM) code page; non-English

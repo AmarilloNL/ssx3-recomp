@@ -58,6 +58,7 @@ jobs:
           path: |
             installer/ssx3-recomp.exe
             installer/ssx3-recomp-v*-Windows-x64.zip
+            installer/ssx3-recomp-source.zip
 
       - name: Draft the release
         if: startsWith(github.ref, 'refs/tags/')
@@ -67,4 +68,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" \
             --notes "Built by the Release build workflow from $GITHUB_REF_NAME ($GITHUB_SHA)." \
-            installer/ssx3-recomp.exe installer/ssx3-recomp-v*-Windows-x64.zip
+            installer/ssx3-recomp.exe installer/ssx3-recomp-source.zip installer/ssx3-recomp-v*-Windows-x64.zip
