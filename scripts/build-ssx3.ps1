@@ -315,6 +315,11 @@ if (-not (Test-Path "$deps\.version") -or (Get-Content "$deps\.version") -ne $De
     if (-not (Test-Path "$deps\xboxrecomp\CMakeLists.txt")) { Fail "The build package is incomplete (no xboxrecomp in it)." 40 }
     Set-Content "$deps\.version" $DepsPackage
 } else { Step "Build package already there" }
+# A zip keeps its files' local time without a time zone: west of where the package was made, its files
+# can be dated later than this PC's clock for a few hours, and ninja then re-runs CMake for ever
+# ("manifest 'build.ninja' still dirty after 100 tries"). Nothing in it may be newer than now.
+$now = Get-Date
+Get-ChildItem $deps -Recurse -File | Where-Object { $_.LastWriteTime -gt $now } | ForEach-Object { $_.LastWriteTime = $now }
 
 # ---------------------------------------------------------------- 4. the game's files
 Step "Copying the game's files from your disc"
