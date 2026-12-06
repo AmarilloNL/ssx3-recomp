@@ -3,17 +3,22 @@
 // Pictures in <saves folder>\textures (any subfolder) replace the game's textures:
 //  - named after the texture they replace: anything, then its 16-digit key, e.g.
 //    "snow_256x256_0C_1A2B3C4D5E6F7A8B.png" (PNG, JPEG, BMP through Windows' image
-//    codecs; DDS in BC7). F1 > Graphics > Dump textures saves every texture the
+//    codecs; PNG through libpng on Linux; DDS in BC7). F1 > Graphics > Dump textures saves every texture the
 //    game uses, once, as <w>x<h>_<format>_<key>.png in <saves folder>\textures-dump.
 //  - a PCSX2 pack of the PS2 release (DDS in BC7, named by PS2 texture hashes that
 //    mean nothing here): each Xbox texture is matched to the picture that looks
 //    like it, once; the matches are kept in textures\pcsx2-matches.txt. PS2 alpha
 //    is half the Xbox's (128 is opaque), so it is doubled in the BC7 blocks.
+#ifdef _WIN32
 #include <windows.h>
 #include <wincodec.h>
 #include <wrl/client.h>
+#else
+#include <png.h>
+#endif
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -30,17 +35,43 @@
 extern "C" {
 #include "nv2a_vk.h"
 #include "ssx3_settings.h"
+#include "ssx3_host.h"
 }
 
+#ifdef _WIN32
 using Microsoft::WRL::ComPtr;
+#define SEEK64 _fseeki64
+#define TELL64 _ftelli64
+#else
+#define SEEK64 fseeko
+#define TELL64 ftello
+#endif
 namespace fs = std::filesystem;
 
 namespace {
 
-std::wstring g_pack_dir, g_dump_dir;
-std::unordered_map<uint64_t, std::wstring> g_pack;   // key -> file
+fs::path g_pack_dir, g_dump_dir;
+std::unordered_map<uint64_t, fs::path> g_pack;   // key -> file
 std::unordered_set<uint64_t> g_dumped;
 bool g_ready;
+
+FILE *Open(const fs::path &p, const char *mode) {
+#ifdef _WIN32
+    wchar_t m[8];
+    size_t i = 0;
+    for (; mode[i] && i < 7; ++i) m[i] = wchar_t(mode[i]);
+    m[i] = 0;
+    return _wfopen(p.c_str(), m);
+#else
+    return fopen(p.c_str(), mode);
+#endif
+}
+
+// A path as UTF-8 (the logs, the match list, the index).
+std::string U8(const fs::path &p) {
+    const auto s = p.u8string();
+    return std::string(s.begin(), s.end());
+}
 
 // ---- DDS (BC7) ---------------------------------------------------------------
 
@@ -76,14 +107,14 @@ bool DdsInfo(FILE *f, uint64_t file_bytes, Dds *d) {
 }
 
 // The first level whose larger side is at most `want`, decoded to RGBA (alpha x2 if ps2).
-bool DdsSmall(const std::wstring &path, uint32_t want, bool ps2, uint32_t *w, uint32_t *h,
+bool DdsSmall(const fs::path &path, uint32_t want, bool ps2, uint32_t *w, uint32_t *h,
               std::vector<uint8_t> *rgba) {
-    FILE *f = _wfopen(path.c_str(), L"rb");
+    FILE *f = Open(path, "rb");
     if (!f) return false;
     Dds d;
-    _fseeki64(f, 0, SEEK_END);
-    const uint64_t bytes = uint64_t(_ftelli64(f));
-    _fseeki64(f, 0, SEEK_SET);
+    SEEK64(f, 0, SEEK_END);
+    const uint64_t bytes = uint64_t(TELL64(f));
+    SEEK64(f, 0, SEEK_SET);
     bool ok = DdsInfo(f, bytes, &d);
     if (ok) {
         uint64_t at = d.data;
@@ -94,7 +125,7 @@ bool DdsSmall(const std::wstring &path, uint32_t want, bool ps2, uint32_t *w, ui
             lh = std::max(1u, lh / 2);
         }
         std::vector<uint8_t> blocks(LevelBytes(lw, lh));
-        ok = _fseeki64(f, int64_t(at), SEEK_SET) == 0 && fread(blocks.data(), 1, blocks.size(), f) == blocks.size();
+        ok = SEEK64(f, int64_t(at), SEEK_SET) == 0 && fread(blocks.data(), 1, blocks.size(), f) == blocks.size();
         if (ok) {
             const uint32_t bw = (lw + 3) / 4;
             rgba->assign(size_t(lw) * lh * 4, 0);
@@ -118,13 +149,13 @@ bool DdsSmall(const std::wstring &path, uint32_t want, bool ps2, uint32_t *w, ui
 }
 
 // The whole file's levels, for the renderer (alpha x2 if ps2, 255 if opaque).
-bool DdsLoad(const std::wstring &path, bool ps2, bool opaque, Nv2aVkTexPicture *out) {
-    FILE *f = _wfopen(path.c_str(), L"rb");
+bool DdsLoad(const fs::path &path, bool ps2, bool opaque, Nv2aVkTexPicture *out) {
+    FILE *f = Open(path, "rb");
     if (!f) return false;
     Dds d;
-    _fseeki64(f, 0, SEEK_END);
-    const uint64_t bytes = uint64_t(_ftelli64(f));
-    _fseeki64(f, 0, SEEK_SET);
+    SEEK64(f, 0, SEEK_END);
+    const uint64_t bytes = uint64_t(TELL64(f));
+    SEEK64(f, 0, SEEK_SET);
     bool ok = DdsInfo(f, bytes, &d);
     uint8_t *data = nullptr;
     size_t n = 0;
@@ -136,7 +167,7 @@ bool DdsLoad(const std::wstring &path, bool ps2, bool opaque, Nv2aVkTexPicture *
             lh = std::max(1u, lh / 2);
         }
         data = static_cast<uint8_t *>(malloc(n));
-        ok = data && _fseeki64(f, d.data, SEEK_SET) == 0 && fread(data, 1, n, f) == n;
+        ok = data && SEEK64(f, d.data, SEEK_SET) == 0 && fread(data, 1, n, f) == n;
     }
     fclose(f);
     if (!ok) { free(data); return false; }
@@ -152,8 +183,9 @@ bool DdsLoad(const std::wstring &path, bool ps2, bool opaque, Nv2aVkTexPicture *
     return true;
 }
 
-// ---- PNG and the rest (WIC) --------------------------------------------------
+// ---- PNG and the rest (WIC on Windows, libpng on Linux) -------------------------
 
+#ifdef _WIN32
 // Called on the render thread only (the texture hooks), so one factory per thread.
 IWICImagingFactory *Wic() {
     thread_local ComPtr<IWICImagingFactory> f;
@@ -164,7 +196,7 @@ IWICImagingFactory *Wic() {
     return f.Get();
 }
 
-bool WicLoad(const std::wstring &path, Nv2aVkTexPicture *out) {
+bool ImageLoad(const fs::path &path, Nv2aVkTexPicture *out) {
     IWICImagingFactory *f = Wic();
     ComPtr<IWICBitmapDecoder> dec;
     ComPtr<IWICBitmapFrameDecode> frame;
@@ -189,17 +221,41 @@ bool WicLoad(const std::wstring &path, Nv2aVkTexPicture *out) {
     free(px);
     return false;
 }
+#else
+bool ImageLoad(const fs::path &path, Nv2aVkTexPicture *out) {
+    png_image im;
+    memset(&im, 0, sizeof im);
+    im.version = PNG_IMAGE_VERSION;
+    if (!png_image_begin_read_from_file(&im, path.c_str()))
+        return false;
+    im.format = PNG_FORMAT_BGRA;
+    void *px = nullptr;
+    if (im.width && im.height && im.width <= 4096 && im.height <= 4096 &&
+        (px = malloc(PNG_IMAGE_SIZE(im))) != nullptr && png_image_finish_read(&im, nullptr, px, 0, nullptr)) {
+        out->w = im.width;
+        out->h = im.height;
+        out->levels = 1;
+        out->bc7 = 0;
+        out->data = px;
+        return true;
+    }
+    png_image_free(&im);
+    free(px);
+    return false;
+}
+#endif
 
-bool IsDds(const std::wstring &path) {
-    const size_t n = path.size();
-    return n > 4 && _wcsicmp(path.c_str() + n - 4, L".dds") == 0;
+bool IsDds(const fs::path &path) {
+    std::string e = U8(path.extension());
+    for (char &c : e) c = char(tolower(static_cast<unsigned char>(c)));
+    return e == ".dds";
 }
 
-bool Load(const std::wstring &path, bool ps2, Nv2aVkTexPicture *out, bool opaque = false) {
-    const bool ok = IsDds(path) ? DdsLoad(path, ps2, opaque, out) : WicLoad(path, out);
+bool Load(const fs::path &path, bool ps2, Nv2aVkTexPicture *out, bool opaque = false) {
+    const bool ok = IsDds(path) ? DdsLoad(path, ps2, opaque, out) : ImageLoad(path, out);
     if (ok && opaque && !out->bc7)
         for (size_t k = 0; k < size_t(out->w) * out->h; ++k) static_cast<uint8_t *>(out->data)[k * 4 + 3] = 255;
-    if (!ok) fprintf(stderr, "[HDTEX] can't read %ls (or over 4096 a side): the game's own texture\n", path.c_str());
+    if (!ok) fprintf(stderr, "[HDTEX] can't read %s (or over 4096 a side): the game's own texture\n", U8(path).c_str());
     return ok;
 }
 
@@ -286,26 +342,25 @@ bool SameLayout(const Thumb &b, const std::vector<uint8_t> &t) {
 }
 
 struct Candidate {
-    std::wstring path;
+    fs::path path;
     uint32_t w, h;
     Thumb t8;
     std::vector<uint8_t> t32;   // kBig x kBig RGBA, rounded
 };
 std::vector<Candidate> g_cands;
 std::unordered_map<uint64_t, int> g_matched;   // key -> candidate, -1 none
-std::wstring g_match_file;
+fs::path g_match_file;
 std::string g_pack_sig;
 
 // Appended as it goes; the file stays open (opening it for each line cost milliseconds).
 void RecordMatch(uint64_t key, int c) {
-    static FILE *f = _wfopen(g_match_file.c_str(), L"a, ccs=UTF-8");
+    static FILE *f = Open(g_match_file, "ab");
     g_matched[key] = c;
     if (!f) return;
     if (c >= 0)
-        fwprintf(f, L"%016llX %ls\n", (unsigned long long)key,
-                 fs::path(g_cands[c].path).lexically_relative(g_pack_dir).wstring().c_str());
+        fprintf(f, "%016llX %s\n", (unsigned long long)key, U8(g_cands[c].path.lexically_relative(g_pack_dir)).c_str());
     else
-        fwprintf(f, L"%016llX -\n", (unsigned long long)key);
+        fprintf(f, "%016llX -\n", (unsigned long long)key);
     fflush(f);
 }
 
@@ -358,25 +413,28 @@ int Match(uint32_t w, uint32_t h, const uint32_t *bgra) {
     return pick;
 }
 
+// UTF-8 lines (a byte order mark from older versions is skipped).
 void LoadMatches() {
-    FILE *f = _wfopen(g_match_file.c_str(), L"r, ccs=UTF-8");
+    FILE *f = Open(g_match_file, "rb");
     if (!f) return;
-    std::unordered_map<std::wstring, int> by_rel;
+    std::unordered_map<std::string, int> by_rel;
     for (int i = 0; i < int(g_cands.size()); ++i)
-        by_rel[fs::path(g_cands[i].path).lexically_relative(g_pack_dir).wstring()] = i;
-    wchar_t line[1024];
-    bool sig_ok = false;
-    while (fgetws(line, int(std::size(line)), f)) {
-        std::wstring s(line);
-        while (!s.empty() && (s.back() == L'\n' || s.back() == L'\r')) s.pop_back();
-        if (s.rfind(L"# pack ", 0) == 0) {
-            sig_ok = std::string(s.begin() + 7, s.end()) == g_pack_sig;
+        by_rel[U8(g_cands[i].path.lexically_relative(g_pack_dir))] = i;
+    char line[2048];
+    bool sig_ok = false, first = true;
+    while (fgets(line, int(sizeof line), f)) {
+        std::string s(line);
+        if (first && s.rfind("\xEF\xBB\xBF", 0) == 0) s.erase(0, 3);
+        first = false;
+        while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
+        if (s.rfind("# pack ", 0) == 0) {
+            sig_ok = s.substr(7) == g_pack_sig;
             continue;
         }
         if (!sig_ok || s.size() < 18) continue;
-        const uint64_t key = wcstoull(s.substr(0, 16).c_str(), nullptr, 16);
-        const std::wstring rel = s.substr(17);
-        if (rel == L"-") g_matched[key] = -1;
+        const uint64_t key = strtoull(s.substr(0, 16).c_str(), nullptr, 16);
+        const std::string rel = s.substr(17);
+        if (rel == "-") g_matched[key] = -1;
         else if (auto it = by_rel.find(rel); it != by_rel.end()) g_matched[key] = it->second;
     }
     fclose(f);
@@ -413,11 +471,14 @@ int Replace(uint64_t key, uint32_t color, uint32_t w, uint32_t h, const uint32_t
 
 void Dump(uint64_t key, uint32_t color, uint32_t w, uint32_t h, const uint32_t *px) {
     if (!g_dumped.insert(key).second) return;
-    wchar_t path[MAX_PATH * 2];
-    swprintf(path, std::size(path), L"%ls\\%ux%u_%02X_%016llX.png", g_dump_dir.c_str(), w, h, color,
-             (unsigned long long)key);
-    if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) return;   // from an earlier run
-    CreateDirectoryW(g_dump_dir.c_str(), nullptr);
+    char name[64];
+    snprintf(name, sizeof name, "%ux%u_%02X_%016llX.png", w, h, color, (unsigned long long)key);
+    const fs::path file = g_dump_dir / name;
+    std::error_code ec;
+    if (fs::exists(file, ec)) return;   // from an earlier run
+    fs::create_directories(g_dump_dir, ec);
+#ifdef _WIN32
+    const wchar_t *path = file.c_str();
     IWICImagingFactory *f = Wic();
     ComPtr<IWICStream> stream;
     ComPtr<IWICBitmapEncoder> enc;
@@ -435,19 +496,29 @@ void Dump(uint64_t key, uint32_t color, uint32_t w, uint32_t h, const uint32_t *
     if (!ok) {
         stream.Reset();
         DeleteFileW(path);
-        fprintf(stderr, "[HDTEX] can't write %ls\n", path);
     }
+#else
+    png_image im;
+    memset(&im, 0, sizeof im);
+    im.version = PNG_IMAGE_VERSION;
+    im.width = w;
+    im.height = h;
+    im.format = PNG_FORMAT_BGRA;
+    const bool ok = png_image_write_to_file(&im, file.c_str(), 0, px, 0, nullptr) != 0;
+    if (!ok) fs::remove(file, ec);
+#endif
+    if (!ok) fprintf(stderr, "[HDTEX] can't write %s\n", U8(file).c_str());
 }
 
 // The key at the end of a file name ("..._1A2B3C4D5E6F7A8B"), or false.
-bool KeyOf(const std::wstring &stem, uint64_t *key) {
+bool KeyOf(const std::string &stem, uint64_t *key) {
     if (stem.size() < 16) return false;
     uint64_t k = 0;
     for (size_t i = stem.size() - 16; i < stem.size(); ++i) {
-        const wchar_t c = stem[i];
-        const int d = c >= L'0' && c <= L'9' ? c - L'0'
-                    : c >= L'a' && c <= L'f' ? c - L'a' + 10
-                    : c >= L'A' && c <= L'F' ? c - L'A' + 10 : -1;
+        const char c = stem[i];
+        const int d = c >= '0' && c <= '9' ? c - '0'
+                    : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                    : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
         if (d < 0) return false;
         k = k << 4 | uint64_t(d);
     }
@@ -466,12 +537,16 @@ extern "C" void ssx3_hdtex_apply(void) {
 
 // user_dir: the saves folder (main.c). Indexes the pack once: a pack added
 // later counts from the next start.
-extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
-    g_pack_dir = std::wstring(user_dir) + L"\\textures";
-    g_dump_dir = std::wstring(user_dir) + L"\\textures-dump";
-    g_match_file = g_pack_dir + L"\\pcsx2-matches.txt";
-    CreateDirectoryW(g_pack_dir.c_str(), nullptr);   // so it is there to drop a pack into
-    const DWORD t0 = GetTickCount();
+extern "C" void ssx3_hdtex_init(const char *user_dir_utf8) {
+    const fs::path user_dir = fs::u8path(user_dir_utf8);
+    g_pack_dir = user_dir / "textures";
+    g_dump_dir = user_dir / "textures-dump";
+    g_match_file = g_pack_dir / "pcsx2-matches.txt";
+    {
+        std::error_code ec;
+        fs::create_directories(g_pack_dir, ec);   // so it is there to drop a pack into
+    }
+    const auto t0 = std::chrono::steady_clock::now();
     uint64_t cand_bytes = 0;
     if (g_ssx3_settings.hd_textures) {
         std::error_code ec;
@@ -481,23 +556,23 @@ extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
             if (it->is_regular_file(ec)) files.push_back(it->path());
         std::sort(files.begin(), files.end());   // the same candidate order every start
         // The thumbnails of the last start (pcsx2-index.bin): opening 1600 files
-        // takes seconds on a cold disk, one file doesn't.
+        // takes seconds on a cold disk, one file doesn't. Paths as UTF-8 (I3; I2 had UTF-16).
         struct Known { uint64_t bytes, time; uint32_t w, h; std::vector<float> t8; std::vector<uint8_t> t32; };
-        std::unordered_map<std::wstring, Known> known;
-        const std::wstring index_file = g_pack_dir + L"\\pcsx2-index.bin";
-        if (FILE *f = _wfopen(index_file.c_str(), L"rb")) {
+        std::unordered_map<std::string, Known> known;
+        const fs::path index_file = g_pack_dir / "pcsx2-index.bin";
+        if (FILE *f = Open(index_file, "rb")) {
             char magic[8];
             uint32_t n = 0;
-            if (fread(magic, 1, 8, f) == 8 && memcmp(magic, "SSX3HDI2", 8) == 0 && fread(&n, 4, 1, f) == 1)
+            if (fread(magic, 1, 8, f) == 8 && memcmp(magic, "SSX3HDI3", 8) == 0 && fread(&n, 4, 1, f) == 1)
                 for (uint32_t i = 0; i < n; ++i) {
                     uint16_t len;
                     Known k;
-                    std::wstring rel;
+                    std::string rel;
                     if (fread(&len, 2, 1, f) != 1) break;
                     rel.resize(len);
                     k.t8.resize(kSmall * kSmall * 4);
                     k.t32.resize(kBig * kBig * 4);
-                    if (fread(rel.data(), 2, len, f) != len || fread(&k.bytes, 8, 1, f) != 1 ||
+                    if (fread(rel.data(), 1, len, f) != len || fread(&k.bytes, 8, 1, f) != 1 ||
                         fread(&k.time, 8, 1, f) != 1 || fread(&k.w, 4, 1, f) != 1 || fread(&k.h, 4, 1, f) != 1 ||
                         fread(k.t8.data(), 4, k.t8.size(), f) != k.t8.size() ||
                         fread(k.t32.data(), 1, k.t32.size(), f) != k.t32.size())
@@ -507,13 +582,13 @@ extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
             fclose(f);
         }
         bool index_stale = false;
-        std::vector<std::pair<std::wstring, Known>> index;
+        std::vector<std::pair<std::string, Known>> index;
         for (const fs::path &p : files) {
             uint64_t key;
-            if (KeyOf(p.stem().wstring(), &key)) {
-                g_pack.emplace(key, p.wstring());   // the first one found wins
-            } else if (IsDds(p.wstring())) {
-                const std::wstring rel = p.lexically_relative(g_pack_dir).wstring();
+            if (KeyOf(U8(p.stem()), &key)) {
+                g_pack.emplace(key, p);   // the first one found wins
+            } else if (IsDds(p)) {
+                const std::string rel = U8(p.lexically_relative(g_pack_dir));
                 Known k;
                 k.bytes = fs::file_size(p, ec);
                 k.time = uint64_t(fs::last_write_time(p, ec).time_since_epoch().count());
@@ -524,11 +599,11 @@ extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
                     index_stale = true;
                     std::vector<uint8_t> px;
                     uint32_t lw, lh;
-                    FILE *f = _wfopen(p.c_str(), L"rb");
+                    FILE *f = Open(p, "rb");
                     Dds d;
                     const bool ok = f && DdsInfo(f, k.bytes, &d);
                     if (f) fclose(f);
-                    if (!ok || !DdsSmall(p.wstring(), kBig, true, &lw, &lh, &px)) continue;
+                    if (!ok || !DdsSmall(p, kBig, true, &lw, &lh, &px)) continue;
                     Thumb t, big;
                     MakeThumb(px.data(), lw, lh, kSmall, &t);
                     MakeThumb(px.data(), lw, lh, kBig, &big);
@@ -539,7 +614,7 @@ extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
                     for (size_t i = 0; i < big.px.size(); ++i) k.t32[i] = uint8_t(big.px[i] + 0.5f);
                 }
                 Candidate c;
-                c.path = p.wstring();
+                c.path = p;
                 c.w = k.w;
                 c.h = k.h;
                 c.t8.px = k.t8;
@@ -550,14 +625,14 @@ extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
             }
         }
         if (index_stale || index.size() != known.size()) {
-            if (FILE *f = _wfopen(index_file.c_str(), L"wb")) {
+            if (FILE *f = Open(index_file, "wb")) {
                 const uint32_t n = uint32_t(index.size());
-                fwrite("SSX3HDI2", 1, 8, f);
+                fwrite("SSX3HDI3", 1, 8, f);
                 fwrite(&n, 4, 1, f);
                 for (const auto &[rel, k] : index) {
                     const uint16_t len = uint16_t(rel.size());
                     fwrite(&len, 2, 1, f);
-                    fwrite(rel.data(), 2, len, f);
+                    fwrite(rel.data(), 1, len, f);
                     fwrite(&k.bytes, 8, 1, f);
                     fwrite(&k.time, 8, 1, f);
                     fwrite(&k.w, 4, 1, f);
@@ -574,18 +649,19 @@ extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
     if (!g_cands.empty()) {
         LoadMatches();
         if (g_matched.empty())   // new or changed pack: matches start over
-            if (FILE *f = _wfopen(g_match_file.c_str(), L"w, ccs=UTF-8")) {
-                fwprintf(f, L"# pack %hs\n", g_pack_sig.c_str());
+            if (FILE *f = Open(g_match_file, "wb")) {
+                fprintf(f, "# pack %s\n", g_pack_sig.c_str());
                 fclose(f);
             }
     }
-    fprintf(stderr, "[HDTEX] %zu named and %zu PCSX2 replacement textures (%zu matches known) in %ls, %lu ms\n",
-            g_pack.size(), g_cands.size(), g_matched.size(), g_pack_dir.c_str(), GetTickCount() - t0);
+    fprintf(stderr, "[HDTEX] %zu named and %zu PCSX2 replacement textures (%zu matches known) in %s, %lld ms\n",
+            g_pack.size(), g_cands.size(), g_matched.size(), U8(g_pack_dir).c_str(),
+            (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
     // HD pictures are held uncompressed: past the renderer's usual 256 MB it
     // would drop textures still in use and read them from disk again mid-race.
     // ponytail: a fixed 1 GB; scale with the GPU's memory if 2 GB cards run short.
     if ((!g_pack.empty() || !g_cands.empty()) && g_ssx3_settings.hd_textures && !getenv("RECOMP_GL_TEX_MB"))
-        _putenv_s("RECOMP_GL_TEX_MB", "1024");
+        ssx3_setenv("RECOMP_GL_TEX_MB", "1024");
     g_ready = true;
     ssx3_hdtex_apply();
 }

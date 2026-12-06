@@ -13,7 +13,9 @@
 #include <cstring>
 #include <iterator>
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <SDL3/SDL.h>
 #include <vulkan/vulkan.h>
@@ -991,10 +993,16 @@ void OverlayInit(const Nv2aVkOverlayInfo *info) {
         return io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char *>(data), int(size), kRowSize, &cfg);
     };
     auto file = [&io](const char *name) -> ImFont * {
+#ifdef _WIN32
         char path[MAX_PATH];
         snprintf(path, sizeof path, "C:\\Windows\\Fonts\\%s", name);
         return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES ? io.Fonts->AddFontFromFileTTF(path, kRowSize)
                                                                    : nullptr;
+#else
+        (void)io;
+        (void)name;
+        return nullptr;   // the compiled-in fonts only
+#endif
     };
     g_font = mem(g_font_nunito_SemiBold, g_font_nunito_SemiBold_size);
     g_bold = mem(g_font_nunito_ExtraBold, g_font_nunito_ExtraBold_size);

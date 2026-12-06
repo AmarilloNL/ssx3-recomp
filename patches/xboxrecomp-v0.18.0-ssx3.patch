@@ -28,6 +28,36 @@ index 6138405..1813581 100644
  add_library(xboxrecomp INTERFACE)
  if(UNIX AND NOT APPLE)
      # The archives call each other both ways (the APU reaches the kernel's
+diff --git a/src/apu/CMakeLists.txt b/src/apu/CMakeLists.txt
+index 7e96f14..84549ae 100644
+--- a/src/apu/CMakeLists.txt
++++ b/src/apu/CMakeLists.txt
+@@ -11,7 +11,6 @@ add_library(xbox_apu STATIC
+     apu_dsp.c
+     apu_mmio_hook.c
+     apu_xaudio2.c
+-    apu_sdl2.c
+     apu_wav.c
+ )
+ 
+@@ -45,6 +44,15 @@ if(WIN32)
+ else()
+     # POSIX (macOS, Linux): platform layer (Win32 primitives on POSIX),
+     # SDL2 for the audio device (apu_sdl2.c) and libm
+-    find_package(SDL2 REQUIRED)
+-    target_link_libraries(xbox_apu PRIVATE platform SDL2::SDL2 m)
++    # With the Vulkan renderer (an SDL 3 window) SDL 3 for the audio device
++    # too, apu_sdl3.c: one process cannot hold SDL 2 and SDL 3.
++    if(XBOXRECOMP_VULKAN)
++        find_package(SDL3 CONFIG REQUIRED)
++        target_sources(xbox_apu PRIVATE apu_sdl3.c)
++        target_link_libraries(xbox_apu PRIVATE platform SDL3::SDL3 m)
++    else()
++        find_package(SDL2 REQUIRED)
++        target_sources(xbox_apu PRIVATE apu_sdl2.c)
++        target_link_libraries(xbox_apu PRIVATE platform SDL2::SDL2 m)
++    endif()
+ endif()
 diff --git a/src/apu/apu_dsp.c b/src/apu/apu_dsp.c
 index bd36f2a..7e61262 100644
 --- a/src/apu/apu_dsp.c
@@ -58,6 +88,269 @@ index bd36f2a..7e61262 100644
                      if (b & 1) right += mixbins[b][i];
                      else       left  += mixbins[b][i];
                  }
+diff --git a/src/apu/apu_sdl3.c b/src/apu/apu_sdl3.c
+new file mode 100644
+index 0000000..e871789
+--- /dev/null
++++ b/src/apu/apu_sdl3.c
+@@ -0,0 +1,257 @@
++/**
++ * SDL3 Audio Output Backend (POSIX hosts, with the Vulkan renderer)
++ *
++ * apu_sdl2.c on SDL 3: the Vulkan renderer's window is SDL 3, and one process
++ * cannot hold both libraries (they export the same names). The xa2_* contract
++ * of apu_xaudio2.h as there: the APU frame thread hands over one EP period at
++ * a time and the device queue paces it (mcpx_apu_pace_step reads
++ * xa2_queued_samples). The queue is an SDL audio stream bound to the default
++ * playback device; SDL's device thread pulls from it and pads a short pull
++ * with silence, which is why the pacing marks keep a device buffer queued.
++ *
++ * Headless runs (RECOMP_HEADLESS=1) use SDL's "dummy" driver unless
++ * SDL_AUDIO_DRIVER is already set, as apu_sdl2.c does.
++ */
++
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include "apu_xaudio2.h"
++
++#if !defined(_WIN32)
++
++#include <SDL3/SDL.h>
++#include <time.h>
++
++#define SDLA_SAMPLE_RATE   48000
++#define SDLA_CHANNELS      2
++/* Device buffer size and count: the same defaults and knobs as the XAudio2
++ * backend (512 x 4: 10.7 ms per buffer, 43 ms queued at the high mark). The
++ * count is a pacing mark here, not a slot limit: the stream is unbounded. */
++#define SDLA_BUF_SAMPLES_DEFAULT 512
++#define SDLA_NUM_BUFS_DEFAULT    4
++#define SDLA_BUF_SAMPLES_MIN     128
++#define SDLA_BUF_SAMPLES_MAX     4096
++#define SDLA_NUM_BUFS_MIN        2
++#define SDLA_NUM_BUFS_MAX        8
++
++static SDL_AudioStream *g_stream;
++static int       g_buf_samples = SDLA_BUF_SAMPLES_DEFAULT;
++static int       g_num_bufs    = SDLA_NUM_BUFS_DEFAULT;
++static int       g_initialized;
++static int       g_audio_opened;    /* this backend brought SDL audio up */
++static int       g_frames_written;  /* periods handed to the queue */
++static unsigned  g_underruns;
++static uint64_t  g_samples_queued;  /* samples handed to the queue, ever */
++static int       g_dry;
++static int64_t   g_underrun_logged_ms;
++static float     g_gain = 1.0f;     /* xa2_set_volume, also before the device is open */
++
++static int env_int(const char *name, int def, int lo, int hi)
++{
++    const char *e = getenv(name);
++    int v;
++    if (!e || !*e) return def;
++    v = atoi(e);
++    if (v < lo) v = lo;
++    if (v > hi) v = hi;
++    return v;
++}
++
++static int64_t now_ms(void)
++{
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++}
++
++int xa2_init(void)
++{
++    SDL_AudioSpec spec;
++    const char *e, *driver;
++    char frames[16];
++
++    if (g_initialized) return 1;
++
++    g_buf_samples = env_int("RECOMP_AUDIO_BUF_SAMPLES", SDLA_BUF_SAMPLES_DEFAULT,
++                            SDLA_BUF_SAMPLES_MIN, SDLA_BUF_SAMPLES_MAX);
++    g_num_bufs = env_int("RECOMP_AUDIO_BUF_COUNT", SDLA_NUM_BUFS_DEFAULT,
++                         SDLA_NUM_BUFS_MIN, SDLA_NUM_BUFS_MAX);
++
++    /* SDL installs SIGINT/SIGTERM handlers that only post a quit event,
++     * which nothing reads in a headless run; keep the default handlers so
++     * Ctrl-C still ends the process. */
++    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
++
++    /* Headless: no speakers unless the caller names a driver. Must be set
++     * before the audio subsystem starts; 0 keeps an existing value. */
++    e = getenv("RECOMP_HEADLESS");
++    if (e && *e && *e != '0')
++        setenv("SDL_AUDIO_DRIVER", "dummy", 0);
++
++    /* The device buffer, asked for before the device opens. */
++    snprintf(frames, sizeof frames, "%d", g_buf_samples);
++    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, frames);
++
++    if (!SDL_WasInit(SDL_INIT_AUDIO)) {
++        if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
++            fprintf(stderr, "[SDL3] audio init failed: %s\n", SDL_GetError());
++            return 0;
++        }
++        g_audio_opened = 1;
++    }
++
++    /* The mixer's 48 kHz s16 stereo is what the stream takes; SDL converts
++     * for the device if it has to. */
++    spec.format = SDL_AUDIO_S16;
++    spec.channels = SDLA_CHANNELS;
++    spec.freq = SDLA_SAMPLE_RATE;
++    g_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
++    if (!g_stream) {
++        fprintf(stderr, "[SDL3] SDL_OpenAudioDeviceStream failed: %s\n", SDL_GetError());
++        if (g_audio_opened) { SDL_QuitSubSystem(SDL_INIT_AUDIO); g_audio_opened = 0; }
++        return 0;
++    }
++    {
++        /* What the device really got: the queue marks follow it. */
++        int dev_frames = 0;
++        SDL_AudioSpec dev;
++        if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(g_stream), &dev, &dev_frames)
++            && dev_frames > 0 && dev.freq > 0) {
++            int ours = (int)((int64_t)dev_frames * SDLA_SAMPLE_RATE / dev.freq);
++            if (ours != g_buf_samples) {
++                fprintf(stderr, "[SDL3] device buffer is %d samples (asked %d)\n", ours, g_buf_samples);
++                g_buf_samples = ours;
++                if (g_buf_samples > SDLA_BUF_SAMPLES_MAX)
++                    g_buf_samples = SDLA_BUF_SAMPLES_MAX;
++                if (g_buf_samples < SDLA_BUF_SAMPLES_MIN)
++                    g_buf_samples = SDLA_BUF_SAMPLES_MIN;
++            }
++        }
++    }
++
++    g_frames_written = 0;
++    g_samples_queued = 0;
++    g_dry = 0;
++    g_initialized = 1;
++    SDL_SetAudioStreamGain(g_stream, g_gain);
++    SDL_ResumeAudioStreamDevice(g_stream);
++
++    driver = SDL_GetCurrentAudioDriver();
++    fprintf(stderr, "[SDL3] audio initialized: driver %s (%d Hz stereo 16-bit, %d x %d-sample buffers, %.1f ms queued max)%s\n",
++            driver ? driver : "?", SDLA_SAMPLE_RATE, g_num_bufs, g_buf_samples,
++            1000.0 * g_num_bufs * g_buf_samples / SDLA_SAMPLE_RATE,
++            driver && !strcmp(driver, "dummy") ? " [silent: no device output]" : "");
++    return 1;
++}
++
++void xa2_shutdown(void)
++{
++    if (g_stream) {
++        SDL_PauseAudioStreamDevice(g_stream);
++        SDL_ClearAudioStream(g_stream);
++        SDL_DestroyAudioStream(g_stream);   /* closes the device it opened */
++        g_stream = NULL;
++    }
++    if (g_audio_opened) {
++        SDL_QuitSubSystem(SDL_INIT_AUDIO);
++        g_audio_opened = 0;
++    }
++    if (g_initialized)
++        fprintf(stderr, "[SDL3] shut down (%d periods written, %u underruns)\n",
++                g_frames_written, g_underruns);
++    g_initialized = 0;
++}
++
++/* The master volume (0..1), as the XAudio2 backend's. */
++void xa2_set_volume(float gain)
++{
++    g_gain = gain < 0.0f ? 0.0f : gain;
++    if (g_stream)
++        SDL_SetAudioStreamGain(g_stream, g_gain);
++}
++
++int xa2_is_active(void)
++{
++    return g_initialized;
++}
++
++/* Hand one EP period to the queue. SDL copies the samples, so the caller's
++ * buffer is free on return. Nothing is ever refused by depth: the queue is
++ * unbounded and pacing by queue depth holds it at the marks. */
++int xa2_submit_samples(const int16_t *samples, int num_samples)
++{
++    if (!g_initialized || !g_stream || num_samples <= 0) return 0;
++    if (!SDL_PutAudioStreamData(g_stream, samples,
++                                num_samples * SDLA_CHANNELS * (int)sizeof(int16_t))) {
++        fprintf(stderr, "[SDL3] SDL_PutAudioStreamData failed: %s\n", SDL_GetError());
++        return 0;
++    }
++    g_frames_written++;
++    g_samples_queued += (uint64_t)num_samples;
++    return 1;
++}
++
++int xa2_get_buffer_size(void)
++{
++    return g_buf_samples;
++}
++
++int xa2_get_buffer_count(void)
++{
++    return g_num_bufs;
++}
++
++/* Samples queued and not yet pulled by the device thread. Also the underrun
++ * detector: an empty queue after audio has started means the device's last
++ * pull was short and padded with silence; counted once per dry spell and
++ * reported at most once a second. A drain announced by xa2_expect_drain
++ * (the frame thread pausing) is not one. */
++int xa2_queued_samples(void)
++{
++    int bytes;
++
++    if (!g_initialized || !g_stream) return 0;
++    bytes = SDL_GetAudioStreamQueued(g_stream);
++    if (bytes < 0) bytes = 0;
++    if (bytes == 0 && g_frames_written > 0) {
++        if (!g_dry) {
++            int64_t now = now_ms();
++            g_dry = 1;
++            g_underruns++;
++            if (now - g_underrun_logged_ms >= 1000) {
++                g_underrun_logged_ms = now;
++                fprintf(stderr, "[SDL3] underrun x%u\n", g_underruns);
++            }
++        }
++    } else {
++        g_dry = 0;
++    }
++    return bytes / (SDLA_CHANNELS * (int)sizeof(int16_t));
++}
++
++void xa2_expect_drain(void)
++{
++    g_dry = 1;
++}
++
++unsigned xa2_underruns(void)
++{
++    return g_underruns;
++}
++
++/* What the device thread has pulled off the queue; it pulls one device
++ * buffer at a time, so this leads the speaker by up to one buffer. */
++uint64_t xa2_samples_played(void)
++{
++    uint64_t queued;
++    int bytes;
++
++    if (!g_initialized || !g_stream) return 0;
++    bytes = SDL_GetAudioStreamQueued(g_stream);
++    queued = bytes > 0 ? (uint64_t)bytes / (SDLA_CHANNELS * sizeof(int16_t)) : 0;
++    return g_samples_queued > queued ? g_samples_queued - queued : 0;
++}
++
++#endif /* !_WIN32 */
 diff --git a/src/apu/apu_vp.c b/src/apu/apu_vp.c
 index c366f49..807c0da 100644
 --- a/src/apu/apu_vp.c
@@ -179,6 +472,122 @@ index 583fc70..ab04d7a 100644
  /* Returns 1 if XAudio2 is active. */
  int xa2_is_active(void);
  
+diff --git a/src/input/CMakeLists.txt b/src/input/CMakeLists.txt
+index ae6228d..4d99382 100644
+--- a/src/input/CMakeLists.txt
++++ b/src/input/CMakeLists.txt
+@@ -24,10 +24,18 @@ if(WIN32)
+     target_link_libraries(xbox_input PUBLIC platform
+         $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput>)
+ else()
+-    find_package(SDL2 REQUIRED)
+-    # The SDL window's key and focus events into that table.
+-    target_sources(xbox_input PRIVATE keyboard_sdl.c)
+-    target_link_libraries(xbox_input PUBLIC platform SDL2::SDL2)
++    # With the Vulkan renderer: pads through SDL 3 (xinput_device.c), keys
++    # from the renderer's window (xbox_InputKeySet), no SDL 2 event code.
++    if(XBOXRECOMP_VULKAN)
++        find_package(SDL3 CONFIG REQUIRED)
++        target_compile_definitions(xbox_input PRIVATE XBOXRECOMP_SDL3)
++        target_link_libraries(xbox_input PUBLIC platform SDL3::SDL3)
++    else()
++        find_package(SDL2 REQUIRED)
++        # The SDL window's key and focus events into that table.
++        target_sources(xbox_input PRIVATE keyboard_sdl.c)
++        target_link_libraries(xbox_input PUBLIC platform SDL2::SDL2)
++    endif()
+ endif()
+ 
+ if(MSVC)
+diff --git a/src/input/xinput_device.c b/src/input/xinput_device.c
+index 5175387..63c1ce4 100644
+--- a/src/input/xinput_device.c
++++ b/src/input/xinput_device.c
+@@ -175,7 +175,46 @@ DWORD xbox_InputGetCapabilities(DWORD dwPort, DWORD dwFlags, XBOX_INPUT_CAPABILI
+ /* ====================  SDL2 GameController backend  ===================== */
+ /* ======================================================================== */
+ 
++#if defined(XBOXRECOMP_SDL3)
++/* SDL 3 (with the Vulkan renderer, whose window is SDL 3): its names for what
++ * this backend uses of SDL 2. Listing and opening pads differ, below. */
++#include <SDL3/SDL.h>
++#define SDL_GameController                 SDL_Gamepad
++#define SDL_GameControllerUpdate           SDL_UpdateGamepads
++#define SDL_GameControllerGetJoystick      SDL_GetGamepadJoystick
++#define SDL_JoystickInstanceID             SDL_GetJoystickID
++#define SDL_GameControllerGetAttached      SDL_GamepadConnected
++#define SDL_GameControllerClose            SDL_CloseGamepad
++#define SDL_GameControllerGetButton        SDL_GetGamepadButton
++#define SDL_GameControllerGetAxis          SDL_GetGamepadAxis
++#define SDL_GameControllerRumble           SDL_RumbleGamepad
++#define SDL_INIT_GAMECONTROLLER            SDL_INIT_GAMEPAD
++#define SDL_atomic_t                       SDL_AtomicInt
++#define SDL_AtomicSet                      SDL_SetAtomicInt
++#define SDL_AtomicGet                      SDL_GetAtomicInt
++#define SDL_CONTROLLER_BUTTON_A            SDL_GAMEPAD_BUTTON_SOUTH
++#define SDL_CONTROLLER_BUTTON_B            SDL_GAMEPAD_BUTTON_EAST
++#define SDL_CONTROLLER_BUTTON_X            SDL_GAMEPAD_BUTTON_WEST
++#define SDL_CONTROLLER_BUTTON_Y            SDL_GAMEPAD_BUTTON_NORTH
++#define SDL_CONTROLLER_BUTTON_BACK         SDL_GAMEPAD_BUTTON_BACK
++#define SDL_CONTROLLER_BUTTON_START        SDL_GAMEPAD_BUTTON_START
++#define SDL_CONTROLLER_BUTTON_LEFTSTICK    SDL_GAMEPAD_BUTTON_LEFT_STICK
++#define SDL_CONTROLLER_BUTTON_RIGHTSTICK   SDL_GAMEPAD_BUTTON_RIGHT_STICK
++#define SDL_CONTROLLER_BUTTON_LEFTSHOULDER SDL_GAMEPAD_BUTTON_LEFT_SHOULDER
++#define SDL_CONTROLLER_BUTTON_RIGHTSHOULDER SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER
++#define SDL_CONTROLLER_BUTTON_DPAD_UP      SDL_GAMEPAD_BUTTON_DPAD_UP
++#define SDL_CONTROLLER_BUTTON_DPAD_DOWN    SDL_GAMEPAD_BUTTON_DPAD_DOWN
++#define SDL_CONTROLLER_BUTTON_DPAD_LEFT    SDL_GAMEPAD_BUTTON_DPAD_LEFT
++#define SDL_CONTROLLER_BUTTON_DPAD_RIGHT   SDL_GAMEPAD_BUTTON_DPAD_RIGHT
++#define SDL_CONTROLLER_AXIS_LEFTX          SDL_GAMEPAD_AXIS_LEFTX
++#define SDL_CONTROLLER_AXIS_LEFTY          SDL_GAMEPAD_AXIS_LEFTY
++#define SDL_CONTROLLER_AXIS_RIGHTX         SDL_GAMEPAD_AXIS_RIGHTX
++#define SDL_CONTROLLER_AXIS_RIGHTY         SDL_GAMEPAD_AXIS_RIGHTY
++#define SDL_CONTROLLER_AXIS_TRIGGERLEFT    SDL_GAMEPAD_AXIS_LEFT_TRIGGER
++#define SDL_CONTROLLER_AXIS_TRIGGERRIGHT   SDL_GAMEPAD_AXIS_RIGHT_TRIGGER
++#else
+ #include <SDL.h>
++#endif
+ 
+ static SDL_GameController *g_pads[XBOX_MAX_CONTROLLERS];
+ static BOOL  g_controller_connected[XBOX_MAX_CONTROLLERS];
+@@ -222,6 +261,29 @@ static void refresh_controllers_locked(void)
+         }
+     }
+ 
++#if defined(XBOXRECOMP_SDL3)
++    {
++        SDL_JoystickID *ids = SDL_GetGamepads(&count);
++        for (int i = 0; ids && i < count; i++) {
++            SDL_GameController *controller;
++            int slot;
++
++            if (controller_is_open_locked(ids[i]))
++                continue;
++            for (slot = 0; slot < XBOX_MAX_CONTROLLERS; slot++)
++                if (!g_pads[slot])
++                    break;
++            if (slot == XBOX_MAX_CONTROLLERS)
++                break;
++            controller = SDL_OpenGamepad(ids[i]);
++            if (controller) {
++                g_pads[slot] = controller;
++                g_controller_connected[slot] = TRUE;
++            }
++        }
++        SDL_free(ids);
++    }
++#else
+     count = SDL_NumJoysticks();
+     for (int i = 0; i < count; i++) {
+         SDL_GameController *controller;
+@@ -244,6 +306,7 @@ static void refresh_controllers_locked(void)
+             g_controller_connected[slot] = TRUE;
+         }
+     }
++#endif
+ }
+ 
+ static SDL_GameController *controller_for_port_locked(DWORD port)
 diff --git a/src/kernel/CMakeLists.txt b/src/kernel/CMakeLists.txt
 index 84634eb..433b31e 100644
 --- a/src/kernel/CMakeLists.txt
@@ -591,7 +1000,7 @@ index c2616e8..4fc827e 100644
 +
  #endif /* XBOX_KERNEL_H */
 diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
-index b6e73e0..60834db 100644
+index b6e73e0..776d285 100644
 --- a/src/kernel/kernel_bridge.c
 +++ b/src/kernel/kernel_bridge.c
 @@ -4769,7 +4769,15 @@ static void bridge_NtReadFile(void)
@@ -628,7 +1037,7 @@ index b6e73e0..60834db 100644
          static DWORD last_summary_tick = 0;
          DWORD now = GetTickCount();
          if (last_summary_tick == 0) last_summary_tick = now;
-@@ -11285,3 +11301,65 @@ void xbox_kernel_bridge_init(void)
+@@ -11285,3 +11301,70 @@ void xbox_kernel_bridge_init(void)
              KERNEL_VA_BASE, KERNEL_VA_BASE + (resolved - 1) * 4);
  
  }
@@ -656,6 +1065,10 @@ index b6e73e0..60834db 100644
 +void xbox_GuestPresentNote(void) { }
 +
 +/* UTF-8 path and environment helpers (Windows: wide-char APIs). */
++#if !defined(_WIN32)
++FILE *xbox_fopen_utf8(const char *path, const char *mode) { return path ? fopen(path, mode) : NULL; }
++const char *xbox_getenv_utf8(const char *name) { return getenv(name); }
++#else
 +FILE *xbox_fopen_utf8(const char *path, const char *mode)
 +{
 +    WCHAR wp[1024], wm[8];
@@ -694,20 +1107,25 @@ index b6e73e0..60834db 100644
 +        return v;
 +    }
 +}
++#endif
 diff --git a/src/kernel/kernel_path.c b/src/kernel/kernel_path.c
-index b23dcb9..333685a 100644
+index b23dcb9..17e2238 100644
 --- a/src/kernel/kernel_path.c
 +++ b/src/kernel/kernel_path.c
-@@ -21,6 +21,8 @@
+@@ -21,6 +21,12 @@
  /* A project may set this to watch every guest path the kernel translates (for
   * example to print who opened a file). NULL by default. */
  void (*g_xbox_path_hook)(const char *xbox_path) = NULL;
 +int (*g_xbox_path_redirect)(const char *xbox_path, xbox_host_char *host_path_buf, DWORD buf_size) = NULL;
++#if defined(_WIN32)
 +static __declspec(thread) int s_in_redirect;   /* g_xbox_path_redirect translating its own source */
++#else
++static __thread int s_in_redirect;
++#endif
  
  /*
   * Helper: check if an ANSI string starts with a prefix (case-insensitive).
-@@ -622,6 +624,17 @@ BOOL xbox_translate_path(const char* xbox_path, xbox_host_char* host_path_buf, D
+@@ -622,6 +628,17 @@ BOOL xbox_translate_path(const char* xbox_path, xbox_host_char* host_path_buf, D
  translate:
      if (g_xbox_path_hook)
          g_xbox_path_hook(xbox_path);
@@ -2071,7 +2489,7 @@ index 0000000..78f0d76
 +    return s_window_icon;
 +}
 diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
-index 0f1c02e..251b222 100644
+index 0f1c02e..daa4be7 100644
 --- a/src/kernel/xbox_memory_layout.c
 +++ b/src/kernel/xbox_memory_layout.c
 @@ -20,6 +20,7 @@
@@ -2090,6 +2508,15 @@ index 0f1c02e..251b222 100644
  
  /* Contiguous / physical memory window (see MemoryLayoutInit).
   * XBOX_CONTIG_BASE / XBOX_CONTIG_SIZE come from kernel.h - the bridges need
+@@ -746,7 +748,7 @@ static void ac97_arm_write_trap(void)
+     return;
+ #endif
+     g_ac97_page = (char *)g_mcpx_memory + AC97_NABM_OFFSET;
+-#if !defined(_WIN32) && defined(__aarch64__)
++#if !defined(_WIN32)   /* arm64 and x86-64 Linux: xbox_Ac97PosixFault */
+     (void)old;
+     g_ac97_hsize = (size_t)sysconf(_SC_PAGESIZE);
+     if (g_ac97_hsize < AC97_TRAP_BYTES)
 @@ -1488,6 +1490,13 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
           * The advance now happens after the scan, further down, which is
           * also the only ordering that gives the title real back-pressure. */
@@ -3545,10 +3972,10 @@ index 0000000..469b32d
 +}
 diff --git a/src/nv2a_vk/CMakeLists.txt b/src/nv2a_vk/CMakeLists.txt
 new file mode 100644
-index 0000000..33158a6
+index 0000000..46efe4f
 --- /dev/null
 +++ b/src/nv2a_vk/CMakeLists.txt
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,89 @@
 +cmake_minimum_required(VERSION 3.20)
 +
 +# Vulkan 1.3 renderer for the pushbuffer executor (XBOXRECOMP_VULKAN=ON).
@@ -3617,6 +4044,14 @@ index 0000000..33158a6
 +target_link_libraries(xbox_nv2a_vk PUBLIC
 +    glslang::glslang glslang::glslang-default-resource-limits
 +    SDL3::SDL3 Vulkan::Vulkan)
++# A static glslang (Ubuntu's glslang-dev): its package names SPIRV-Tools-opt alone, which needs the
++# SPIRV-Tools core library after it on the link line -- both named here, in that order.
++if(UNIX AND NOT APPLE)
++    get_target_property(_glslang_loc glslang::glslang LOCATION)
++    if(_glslang_loc MATCHES "\\.a$")
++        target_link_libraries(xbox_nv2a_vk PUBLIC SPIRV-Tools-opt SPIRV-Tools)
++    endif()
++endif()
 +set(_nv2a_vk_cxx_rt "")
 +foreach(_lib IN LISTS CMAKE_CXX_IMPLICIT_LINK_LIBRARIES)
 +    if(_lib MATCHES "^(c[+][+]|c[+][+]abi|stdc[+][+]|unwind)$")
@@ -32959,6 +33394,141 @@ index 0000000..20b96e6
 +};
 +
 +#endif
+diff --git a/src/platform/mmio_decode_x86_64.h b/src/platform/mmio_decode_x86_64.h
+index 1f9836e..9b9f4f1 100644
+--- a/src/platform/mmio_decode_x86_64.h
++++ b/src/platform/mmio_decode_x86_64.h
+@@ -136,6 +136,44 @@ static inline void mmio_x86_write_operand_reg(mmio_ctx_t *uc, int reg,
+     mmio_x86_put_reg(uc, reg, cur);
+ }
+ 
++/* The ALU operations, numbered as the reg field of group 1 (80/81/83) and as
++ * bits 5:3 of the classic two-operand opcodes, as in mmio_decode.h. */
++enum { MMIO_X86_ALU_ADD = 0, MMIO_X86_ALU_OR = 1, MMIO_X86_ALU_AND = 4, MMIO_X86_ALU_SUB = 5,
++       MMIO_X86_ALU_XOR = 6, MMIO_X86_ALU_CMP = 7, MMIO_X86_ALU_TEST = 8 };
++
++/* a OP b at the given width, with the flags a following jcc reads: ZF, SF, CF
++ * and OF. The logical operations clear CF and OF, as the hardware does. */
++static inline uint64_t mmio_x86_alu(mmio_ctx_t *uc, int op, uint64_t a, uint64_t b, int size)
++{
++    uint64_t m = mmio_x86_size_mask(size), sign = 1ULL << (size * 8 - 1), r;
++    uint64_t fl = (uint64_t)uc->uc_mcontext.gregs[REG_EFL];
++    int cf = 0, of = 0;
++
++    a &= m; b &= m;
++    switch (op) {
++    case MMIO_X86_ALU_ADD:
++        r  = (a + b) & m;
++        cf = r < a;
++        of = ((~(a ^ b) & (a ^ r)) & sign) != 0;
++        break;
++    case MMIO_X86_ALU_SUB: case MMIO_X86_ALU_CMP:
++        r  = (a - b) & m;
++        cf = a < b;
++        of = (((a ^ b) & (a ^ r)) & sign) != 0;
++        break;
++    case MMIO_X86_ALU_OR:  r = a | b; break;
++    case MMIO_X86_ALU_XOR: r = a ^ b; break;
++    default:               r = a & b; break;            /* AND, TEST */
++    }
++    fl &= ~(uint64_t)(0x0001u | 0x0040u | 0x0080u | 0x0800u);
++    if (cf)       fl |= 0x0001u;                        /* CF */
++    if (r == 0)   fl |= 0x0040u;                        /* ZF */
++    if (r & sign) fl |= 0x0080u;                        /* SF */
++    if (of)       fl |= 0x0800u;                        /* OF */
++    uc->uc_mcontext.gregs[REG_EFL] = (greg_t)fl;
++    return r;
++}
++
+ /* The XMM file lives in the FXSAVE area. The kernel points fpregs at it on
+  * signal delivery; __fpregs_mem is the in-ucontext copy for the case where it
+  * does not. */
+@@ -286,7 +324,85 @@ static inline int mmio_emulate_x86_64(mmio_ctx_t *uc, uint32_t off, void *dev,
+     op = ip + prefix;
+     size = rex_w ? 8 : (has66 ? 2 : 4);
+ 
++    /* Two-operand ALU: 00-03 ADD, 08-0B OR, 20-23 AND, 28-2B SUB, 30-33 XOR,
++     * 38-3B CMP. Bit 0 clear is the byte form; bit 1 set makes the register
++     * the destination. 10-1B (ADC/SBB) are not decoded. */
++    if (op[0] < 0x40 && (op[0] & 7) < 4) {
++        int alu = op[0] >> 3;
++        uint64_t m;
++
++        if (alu == 2 || alu == 3)
++            goto undecoded;
++        if (!(op[0] & 1))
++            size = 1;
++        mlen = mmio_x86_modrm(op + 1, rex_r, rex_b, &mod, &reg, &rm, &rip_rel);
++        if (mod == 3)
++            goto undecoded;
++        m = rd(dev, off, size);
++        if (op[0] & 2) {                            /* op r, r/m */
++            v = mmio_x86_alu(uc, alu, mmio_x86_read_operand_reg(uc, reg, size, has_rex), m, size);
++            if (alu != MMIO_X86_ALU_CMP)
++                mmio_x86_write_operand_reg(uc, reg, v, size, has_rex);
++        } else {                                    /* op r/m, r */
++            v = mmio_x86_alu(uc, alu, m, mmio_x86_read_operand_reg(uc, reg, size, has_rex), size);
++            if (alu != MMIO_X86_ALU_CMP)
++                wr(dev, off, v, size);
++        }
++        MMIO_CTX_SET_PC(uc, MMIO_CTX_PC(uc) + prefix + 1 + mlen);
++        return 1;
++    }
++
+     switch (op[0]) {
++    case 0x84:                                  /* TEST r/m8, r8 */
++    case 0x85: {                                /* TEST r/m, r */
++        if (op[0] == 0x84)
++            size = 1;
++        mlen = mmio_x86_modrm(op + 1, rex_r, rex_b, &mod, &reg, &rm, &rip_rel);
++        if (mod == 3)
++            goto undecoded;
++        mmio_x86_alu(uc, MMIO_X86_ALU_TEST, rd(dev, off, size),
++                     mmio_x86_read_operand_reg(uc, reg, size, has_rex), size);
++        MMIO_CTX_SET_PC(uc, MMIO_CTX_PC(uc) + prefix + 1 + mlen);
++        return 1;
++    }
++
++    case 0x80:                                  /* group 1 r/m8, imm8 */
++    case 0x81:                                  /* group 1 r/m, imm */
++    case 0x83: {                                /* group 1 r/m, imm8 (sign-extended) */
++        int alu;
++
++        if (op[0] == 0x80)
++            size = 1;
++        mlen = mmio_x86_modrm(op + 1, rex_r, rex_b, &mod, &reg, &rm, &rip_rel);
++        alu = reg & 7;
++        if (mod == 3 || alu == 2 || alu == 3)   /* ADC, SBB */
++            goto undecoded;
++        if (op[0] == 0x83) {
++            imm = (uint64_t)(int64_t)(int8_t)op[1 + mlen];
++            ilen = 1;
++        } else {
++            imm = mmio_x86_imm(op + 1 + mlen, size, &ilen);
++        }
++        v = mmio_x86_alu(uc, alu, rd(dev, off, size), imm, size);
++        if (alu != MMIO_X86_ALU_CMP)
++            wr(dev, off, v, size);
++        MMIO_CTX_SET_PC(uc, MMIO_CTX_PC(uc) + prefix + 1 + mlen + ilen);
++        return 1;
++    }
++
++    case 0xF6:                                  /* TEST r/m8, imm8 */
++    case 0xF7: {                                /* TEST r/m, imm */
++        if (op[0] == 0xF6)
++            size = 1;
++        mlen = mmio_x86_modrm(op + 1, rex_r, rex_b, &mod, &reg, &rm, &rip_rel);
++        if (mod == 3 || (reg & 7) > 1)          /* /1 aliases /0; the rest are not TEST */
++            goto undecoded;
++        imm = mmio_x86_imm(op + 1 + mlen, size, &ilen);
++        mmio_x86_alu(uc, MMIO_X86_ALU_TEST, rd(dev, off, size), imm, size);
++        MMIO_CTX_SET_PC(uc, MMIO_CTX_PC(uc) + prefix + 1 + mlen + ilen);
++        return 1;
++    }
++
+     case 0x88:                                  /* MOV r/m8, r8   (store) */
+     case 0x89: {                                /* MOV r/m, r     (store) */
+         if (op[0] == 0x88)
 diff --git a/src/usb/ohci.c b/src/usb/ohci.c
 index 94c6b17..831754b 100644
 --- a/src/usb/ohci.c
@@ -33078,3 +33648,48 @@ index bd00f3f..7f0f652 100644
      out[2] = (uint8_t)((g->wButtons & 0xFF) | synth);
      out[3] = (uint8_t)((g->wButtons >> 8) & 0xFF);
      for (i = 0; i < 8; i++)
+diff --git a/src/video/CMakeLists.txt b/src/video/CMakeLists.txt
+index 3fafbe7..f181ffc 100644
+--- a/src/video/CMakeLists.txt
++++ b/src/video/CMakeLists.txt
+@@ -23,7 +23,13 @@ else()
+     # The framebuffer window on POSIX hosts: SDL2, on the process main thread
+     # (fb_present_sdl.c), which then also pumps the events the game
+     # controllers are read from.
+-    find_package(SDL2 REQUIRED)
+-    target_sources(xbox_video PRIVATE fb_present_sdl.c)
+-    target_link_libraries(xbox_video PUBLIC SDL2::SDL2)
++    # The SDL 2 framebuffer window, unless the Vulkan renderer (its own
++    # SDL 3 window) draws.
++    if(XBOXRECOMP_VULKAN)
++        target_sources(xbox_video PRIVATE fb_present_none.c)
++    else()
++        find_package(SDL2 REQUIRED)
++        target_sources(xbox_video PRIVATE fb_present_sdl.c)
++        target_link_libraries(xbox_video PUBLIC SDL2::SDL2)
++    endif()
+ endif()
+diff --git a/src/video/fb_present_none.c b/src/video/fb_present_none.c
+new file mode 100644
+index 0000000..6752c7e
+--- /dev/null
++++ b/src/video/fb_present_none.c
+@@ -0,0 +1,18 @@
++/* fb_present_none.c -- the framebuffer window on a POSIX host whose picture
++ * comes from the Vulkan renderer (XBOXRECOMP_VULKAN): there is none. The
++ * SDL 2 window of fb_present_sdl.c cannot share a process with the
++ * renderer's SDL 3 one, and nothing shows the software rasteriser's frames
++ * there; the calls the runtime makes are accepted and dropped. */
++#include <stdint.h>
++
++#if !defined(_WIN32)
++
++void xbox_FramebufferWindowStart(void) {}
++void xbox_FramebufferWindowSet(uint32_t fb_va, uint32_t pitch) { (void)fb_va; (void)pitch; }
++void xbox_FramebufferWindowSetAA(uint32_t sy) { (void)sy; }
++void xbox_FramebufferWindowPresent(uint32_t fb_va, uint32_t pitch) { (void)fb_va; (void)pitch; }
++void xbox_FramebufferWindowSetTitle(const uint16_t *name, int max_chars) { (void)name; (void)max_chars; }
++void xbox_FramebufferWindowFrameStats(uint32_t draws) { (void)draws; }
++int xbox_FramebufferDumpBmp(const char *path) { (void)path; return 0; }
++
++#endif

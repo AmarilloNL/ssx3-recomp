@@ -30,11 +30,21 @@
  *   Kernel imports: ??
  */
 
+#if !defined(_WIN32) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE   /* REG_RIP */
+#endif
+#ifdef _WIN32
 #include <windows.h>
-#include <dbghelp.h>
-#include <shlobj.h>   /* SHGetFolderPathW: Documents for the saves */
+#include <dbghelp.h>   /* the hang sampler's stack walk */
+#include <io.h>        /* _dup2: stdout into the log */
+#include <mmsystem.h>  /* timeBeginPeriod (profiler) */
+#else
+#include <signal.h>
+#include <sys/stat.h>
+#include <ucontext.h>
+#include <unistd.h>
+#endif
 #include <stdio.h>
-#include <io.h>     /* _dup2: stdout into the log */
 #include <stdlib.h>
 #include <stdbool.h>
 #include <string.h>
@@ -45,7 +55,7 @@
 #include "nv2a_vk.h"
 #include "ssx3_settings.h"
 #include "ssx3_menu.h"
-#include <mmsystem.h>   /* timeBeginPeriod (profiler) */
+#include "ssx3_host.h"
 extern int recomp_dispatch_init(void);
 
 /*
@@ -91,7 +101,7 @@ extern ptrdiff_t g_xbox_mem_offset;
  */
 /* The release (Europe, USA) and its entry point: src/release/<release>.c (ssx3_release.h). */
 #include "ssx3_release.h"
-#define YOUR_GAME_XBE_PATH      "game\\default.xbe"
+#define YOUR_GAME_XBE_PATH      "game" SSX3_SEP "default.xbe"
 #define YOUR_GAME_DIR            "game"
 
 /* ── Forward declarations ──────────────────────────────────── */
@@ -135,22 +145,17 @@ extern void xbe_entry_point(void);
  * since addresses from returned-from calls linger below esp, but naming the
  * guest function is the whole question at a fault.
  *
- * Requires linking dbghelp and keeping the .pdb beside the .exe.
+ * Windows: links dbghelp and wants the .pdb beside the .exe. Linux: the
+ * executable's own symbols (ssx3_host.c).
  */
 static void print_guest_context(void *rip)
 {
-    /* SYMBOL_INFO is variable-length: the name is written past the struct, so
-     * it must be over-allocated with MaxNameLen set to the slack. */
-    char buf[sizeof(SYMBOL_INFO) + 256];
-    SYMBOL_INFO *sym = (SYMBOL_INFO *)buf;
-    DWORD64 disp = 0;
+    char name[256];
+    uint64_t start = 0;
 
-    memset(buf, 0, sizeof(buf));
-    sym->SizeOfStruct = sizeof(SYMBOL_INFO);
-    sym->MaxNameLen = 255;
-    if (SymFromAddr(GetCurrentProcess(), (DWORD64)(uintptr_t)rip, &disp, sym))
+    if (ssx3_symbol((uint64_t)(uintptr_t)rip, name, sizeof name, &start))
         fprintf(stderr, "  in %s+0x%llX\n",
-                sym->Name, (unsigned long long)disp);
+                name, (unsigned long long)((uint64_t)(uintptr_t)rip - start));
 
     if (g_xbox_mem_offset && g_esp) {
         const uint32_t *sp =
@@ -228,6 +233,7 @@ typedef struct MCPXAPUState MCPXAPUState;
 extern MCPXAPUState *mcpx_apu_init_standalone(uint8_t *ram_ptr);
 extern MCPXAPUState *g_apu_state;
 
+#ifdef _WIN32
 static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
 {
     if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
@@ -293,6 +299,38 @@ static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
 
     return EXCEPTION_CONTINUE_SEARCH;
 }
+#else
+/* The same on Linux: a fault on a trapped hardware register goes to its model and the thread goes
+ * on; any other is a crash, reported and then left to end the process as it would have. */
+static void fault_handler(int sig, siginfo_t *si, void *ucv)
+{
+    const ucontext_t *uc = (const ucontext_t *)ucv;
+    uintptr_t fault_addr = (uintptr_t)si->si_addr;
+    uint64_t rip = (uint64_t)uc->uc_mcontext.gregs[REG_RIP];
+
+    if (xbox_PosixMmioFault(ucv, fault_addr))
+        return;
+    fprintf(stderr, "[CRASH] Access violation at RIP=0x%llX, fault addr=0x%llX (signal %d)\n",
+            (unsigned long long)rip, (unsigned long long)fault_addr, sig);
+    fprintf(stderr, "  Xbox regs: eax=0x%08X ecx=0x%08X edx=0x%08X esp=0x%08X\n", g_eax, g_ecx, g_edx, g_esp);
+    fprintf(stderr, "  Xbox regs: ebx=0x%08X esi=0x%08X edi=0x%08X\n", g_ebx, g_esi, g_edi);
+    fprintf(stderr, "  Xbox VA of fault: 0x%08X\n", (uint32_t)(fault_addr - (uintptr_t)g_xbox_mem_offset));
+    print_guest_context((void *)(uintptr_t)rip);
+    fflush(stderr);
+    signal(sig, SIG_DFL);   /* back to the instruction: it faults again, now with the default outcome */
+}
+
+static void install_fault_handler(void)
+{
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = fault_handler;
+    sa.sa_flags = SA_SIGINFO;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGBUS, &sa, NULL);
+}
+#endif
 
 /* ── Hang sampler (SSX3_SAMPLE_SECS=N) ─────────────────────────
  *
@@ -300,6 +338,7 @@ static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
  * Each lifted guest function is its own native symbol, so the native stack is
  * the guest call chain by name -- which the guest-stack scan of the watchdog
  * cannot give for a thread spinning without kernel calls. */
+#ifdef _WIN32   /* the hang sampler, the profiler and the memory snapshots below: Windows only */
 static HANDLE g_main_thread;
 
 /* ── Profiler (SSX3_PROFILE=N, SSX3_PROFILE_DELAY=S) ─────────────
@@ -327,6 +366,7 @@ static int prof_hit_cmp(const void *a, const void *b)
     if (x->tid != y->tid) return x->tid < y->tid ? -1 : 1;
     return (int)y->n - (int)x->n;
 }
+#endif
 
 /* F1 > Controls: the game reads its controls from data\config\input.map, a text file of expressions
  * (Trick1 = X && !Y && !ShoulderR1 && !B; JumpPressed = A.pressed; ...). With a layout other than the
@@ -335,8 +375,24 @@ static int prof_hit_cmp(const void *a, const void *b)
  * ||, none 0. Combined grabs and ubers follow the grabs, as do the uber grinds; method's grind is on LT
  * on the Xbox, X being boost, so it goes on tweak's buttons when method shares boost's. Written next to
  * ssx3.exe whenever the game opens it. */
-extern int (*g_xbox_path_redirect)(const char *xbox_path, wchar_t *host_path_buf, DWORD buf_size);
-BOOL xbox_translate_path(const char *xbox_path, wchar_t *host_path_buf, DWORD buf_size);
+/* A host path as the toolkit holds it (wide on Windows, UTF-8 elsewhere: xbox_host_char) to and from UTF-8. */
+static int host_to_utf8(const xbox_host_char *h, char *out, size_t cap)
+{
+#ifdef _WIN32
+    return WideCharToMultiByte(CP_UTF8, 0, h, -1, out, (int)cap, NULL, NULL) > 0;
+#else
+    return (size_t)snprintf(out, cap, "%s", h) < cap;
+#endif
+}
+
+static int utf8_to_host(const char *s, xbox_host_char *h, DWORD cap)
+{
+#ifdef _WIN32
+    return MultiByteToWideChar(CP_UTF8, 0, s, -1, h, (int)cap) > 0;
+#else
+    return (DWORD)snprintf(h, cap, "%s", s) < cap;
+#endif
+}
 
 static int ident_char(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
 
@@ -449,11 +505,12 @@ static void bind_line(const int *binds, const char *line, size_t len, char *out,
     out[o] = 0;
 }
 
-static int grab_controls_redirect(const char *xbox_path, wchar_t *host, DWORD size)
+static int grab_controls_redirect(const char *xbox_path, xbox_host_char *host, DWORD size)
 {
     static const char tail[] = "\\data\\config\\input.map";
     size_t n = strlen(xbox_path), t = sizeof tail - 1;
-    wchar_t src[MAX_PATH], dst[MAX_PATH], *slash;
+    xbox_host_char hsrc[MAX_PATH];
+    char src[MAX_PATH * 3], dst[MAX_PATH * 3];
     FILE *in, *out;
     char line[1024], conv[4096];
     int game[SSX3_ACT_COUNT], profile = g_ssx3_settings.controls_profile;
@@ -461,14 +518,14 @@ static int grab_controls_redirect(const char *xbox_path, wchar_t *host, DWORD si
     ssx3_controls_preset(SSX3_PROFILE_XBOX, game);
     if (!memcmp(binds, game, sizeof game) || n < t || _stricmp(xbox_path + n - t, tail))
         return 0;                                                 /* the game's own layout: its own file */
-    if (!xbox_translate_path(xbox_path, src, MAX_PATH))
+    if (!xbox_translate_path(xbox_path, hsrc, MAX_PATH) || !host_to_utf8(hsrc, src, sizeof src))
         return 0;
-    if (!GetModuleFileNameW(NULL, dst, MAX_PATH) || !(slash = wcsrchr(dst, L'\\')))
+    if (!ssx3_exe_dir(dst, sizeof dst - 32))
         return 0;
-    wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - dst), L"input-controls.map");
-    if (_wfopen_s(&in, src, L"rb") || !in)
+    strcat(dst, SSX3_SEP "input-controls.map");
+    if (!(in = ssx3_fopen(src, "rb")))
         return 0;
-    if (_wfopen_s(&out, dst, L"wb") || !out) {
+    if (!(out = ssx3_fopen(dst, "wb"))) {
         fclose(in);
         return 0;
     }
@@ -479,8 +536,7 @@ static int grab_controls_redirect(const char *xbox_path, wchar_t *host, DWORD si
     }
     fclose(in);
     fclose(out);
-    wcscpy_s(host, size, dst);
-    return 1;
+    return utf8_to_host(dst, host, size);
 }
 
 /* Cheats (F1 > Cheats), 10 times a second. The rule ones are the game's own My Rules options and
@@ -590,6 +646,7 @@ static DWORD WINAPI cheats_thread(LPVOID param)
  * to the exe, with a beep: compared, they show where a value the player changed lives. */
 volatile long g_ssx3_snap_req;
 
+#ifdef _WIN32
 static DWORD WINAPI snap_thread(LPVOID param)
 {
     long done = 0;
@@ -787,6 +844,7 @@ static DWORD WINAPI hang_sampler(LPVOID param)
         ResumeThread(g_main_thread);
     }
 }
+#endif   /* _WIN32: the development tools */
 
 /* ── Keys from the Vulkan renderer's window ──────────────────
  *
@@ -796,6 +854,174 @@ static DWORD WINAPI hang_sampler(LPVOID param)
  * code, as its Win32 window does. */
 extern void xbox_InputKeySet(int vk, int down);
 extern void xbox_InputKeysClear(void);
+
+#ifndef _WIN32   /* the Windows key codes the toolkit's keyboard pad takes, where its headers lack them */
+#ifndef VK_BACK
+#define VK_BACK 0x08
+#endif
+#ifndef VK_TAB
+#define VK_TAB 0x09
+#endif
+#ifndef VK_RETURN
+#define VK_RETURN 0x0D
+#endif
+#ifndef VK_SHIFT
+#define VK_SHIFT 0x10
+#endif
+#ifndef VK_CONTROL
+#define VK_CONTROL 0x11
+#endif
+#ifndef VK_MENU
+#define VK_MENU 0x12
+#endif
+#ifndef VK_PAUSE
+#define VK_PAUSE 0x13
+#endif
+#ifndef VK_CAPITAL
+#define VK_CAPITAL 0x14
+#endif
+#ifndef VK_ESCAPE
+#define VK_ESCAPE 0x1B
+#endif
+#ifndef VK_SPACE
+#define VK_SPACE 0x20
+#endif
+#ifndef VK_PRIOR
+#define VK_PRIOR 0x21
+#endif
+#ifndef VK_NEXT
+#define VK_NEXT 0x22
+#endif
+#ifndef VK_END
+#define VK_END 0x23
+#endif
+#ifndef VK_HOME
+#define VK_HOME 0x24
+#endif
+#ifndef VK_LEFT
+#define VK_LEFT 0x25
+#endif
+#ifndef VK_UP
+#define VK_UP 0x26
+#endif
+#ifndef VK_RIGHT
+#define VK_RIGHT 0x27
+#endif
+#ifndef VK_DOWN
+#define VK_DOWN 0x28
+#endif
+#ifndef VK_SNAPSHOT
+#define VK_SNAPSHOT 0x2C
+#endif
+#ifndef VK_INSERT
+#define VK_INSERT 0x2D
+#endif
+#ifndef VK_DELETE
+#define VK_DELETE 0x2E
+#endif
+#ifndef VK_NUMPAD0
+#define VK_NUMPAD0 0x60
+#endif
+#ifndef VK_NUMPAD1
+#define VK_NUMPAD1 0x61
+#endif
+#ifndef VK_NUMPAD2
+#define VK_NUMPAD2 0x62
+#endif
+#ifndef VK_NUMPAD3
+#define VK_NUMPAD3 0x63
+#endif
+#ifndef VK_NUMPAD4
+#define VK_NUMPAD4 0x64
+#endif
+#ifndef VK_NUMPAD5
+#define VK_NUMPAD5 0x65
+#endif
+#ifndef VK_NUMPAD6
+#define VK_NUMPAD6 0x66
+#endif
+#ifndef VK_NUMPAD7
+#define VK_NUMPAD7 0x67
+#endif
+#ifndef VK_NUMPAD8
+#define VK_NUMPAD8 0x68
+#endif
+#ifndef VK_NUMPAD9
+#define VK_NUMPAD9 0x69
+#endif
+#ifndef VK_MULTIPLY
+#define VK_MULTIPLY 0x6A
+#endif
+#ifndef VK_ADD
+#define VK_ADD 0x6B
+#endif
+#ifndef VK_SUBTRACT
+#define VK_SUBTRACT 0x6D
+#endif
+#ifndef VK_DECIMAL
+#define VK_DECIMAL 0x6E
+#endif
+#ifndef VK_DIVIDE
+#define VK_DIVIDE 0x6F
+#endif
+#ifndef VK_F1
+#define VK_F1 0x70
+#endif
+#ifndef VK_SCROLL
+#define VK_SCROLL 0x91
+#endif
+#ifndef VK_LSHIFT
+#define VK_LSHIFT 0xA0
+#endif
+#ifndef VK_RSHIFT
+#define VK_RSHIFT 0xA1
+#endif
+#ifndef VK_LCONTROL
+#define VK_LCONTROL 0xA2
+#endif
+#ifndef VK_RCONTROL
+#define VK_RCONTROL 0xA3
+#endif
+#ifndef VK_LMENU
+#define VK_LMENU 0xA4
+#endif
+#ifndef VK_RMENU
+#define VK_RMENU 0xA5
+#endif
+#ifndef VK_OEM_1
+#define VK_OEM_1 0xBA
+#endif
+#ifndef VK_OEM_PLUS
+#define VK_OEM_PLUS 0xBB
+#endif
+#ifndef VK_OEM_COMMA
+#define VK_OEM_COMMA 0xBC
+#endif
+#ifndef VK_OEM_MINUS
+#define VK_OEM_MINUS 0xBD
+#endif
+#ifndef VK_OEM_PERIOD
+#define VK_OEM_PERIOD 0xBE
+#endif
+#ifndef VK_OEM_2
+#define VK_OEM_2 0xBF
+#endif
+#ifndef VK_OEM_3
+#define VK_OEM_3 0xC0
+#endif
+#ifndef VK_OEM_4
+#define VK_OEM_4 0xDB
+#endif
+#ifndef VK_OEM_5
+#define VK_OEM_5 0xDC
+#endif
+#ifndef VK_OEM_6
+#define VK_OEM_6 0xDD
+#endif
+#ifndef VK_OEM_7
+#define VK_OEM_7 0xDE
+#endif
+#endif
 
 static int hid_usage_to_vk(int u)
 {
@@ -864,6 +1090,7 @@ static void ssx3_quit(void)
 
 /* The menu's Restart: the same exe with the same command line in the same folder, which waits for this
  * process to be gone (SSX3_WAIT_PID) before it opens the log, the settings and the window. */
+#ifdef _WIN32
 static void ssx3_restart(void)
 {
     wchar_t exe[MAX_PATH], dir[MAX_PATH];
@@ -881,22 +1108,37 @@ static void ssx3_restart(void)
     }
     ssx3_quit();
 }
+#else
+static char **g_argv;
 
-/* ── WinMain ───────────────────────────────────────────────── */
+static void ssx3_restart(void)
+{
+    /* A new process of the same program; this one's open files (the window's and the GPU's among
+     * them) are not for it. */
+    char exe[1024], pid[16];
+    snprintf(pid, sizeof pid, "%ld", (long)getpid());
+    setenv("SSX3_WAIT_PID", pid, 1);
+    if (ssx3_exe_path(exe, sizeof exe) && g_argv && fork() == 0) {
+        int fd;
+        for (fd = 3; fd < 1024; fd++)
+            close(fd);
+        execv(exe, g_argv);
+        _exit(127);
+    }
+    ssx3_quit();
+}
+#endif
 
-int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
-                   LPSTR lpCmdLine, int nCmdShow)
+/* ── The game ──────────────────────────────────────────────── */
+
+static int ssx3_main(void)
 {
     void *xbe_data = NULL;
     size_t xbe_size = 0;
 
-    (void)hInstance;
-    (void)hPrevInstance;
-    (void)lpCmdLine;
-    (void)nCmdShow;
-
     /* Started by the menu's Restart: the old game goes first (10 s at most) */
     {
+#ifdef _WIN32
         char pid[16];
         if (GetEnvironmentVariableA("SSX3_WAIT_PID", pid, sizeof pid)) {
             HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, strtoul(pid, NULL, 10));
@@ -906,6 +1148,15 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
             }
             SetEnvironmentVariableA("SSX3_WAIT_PID", NULL);
         }
+#else
+        const char *pid = getenv("SSX3_WAIT_PID");
+        if (pid) {
+            int i;
+            for (i = 0; i < 100 && kill((pid_t)atol(pid), 0) == 0; i++)
+                usleep(100000);
+            unsetenv("SSX3_WAIT_PID");
+        }
+#endif
     }
 
     /* Unbuffered output for immediate visibility during debugging */
@@ -916,29 +1167,35 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
      * launcher): the game data (game\) and the shader caches are found and
      * kept there. */
     {
-        wchar_t dir[MAX_PATH];
-        DWORD n = GetModuleFileNameW(NULL, dir, MAX_PATH);
-        wchar_t *slash = n && n < MAX_PATH ? wcsrchr(dir, L'\\') : NULL;
-        if (slash) {
-            *slash = 0;
-            SetCurrentDirectoryW(dir);
-        }
+        char dir[MAX_PATH * 3];
+        if (ssx3_exe_dir(dir, sizeof dir))
+            ssx3_chdir(dir);
     }
 
     /* The game's output (and a crash's cause) to logs\ssx3.log next to the exe, the last two runs
      * kept as ssx3-1.log and ssx3-2.log: RecompLauncher sends the newest .log in logs with a
      * player's crash report. Not when the output already goes somewhere (2> a file, a console). */
     {
+#ifdef _WIN32
         HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
         DWORD type = h && h != INVALID_HANDLE_VALUE ? GetFileType(h) : FILE_TYPE_UNKNOWN;
-        if (type != FILE_TYPE_DISK && type != FILE_TYPE_CHAR) {
-            CreateDirectoryW(L"logs", NULL);
-            MoveFileExW(L"logs\\ssx3-1.log", L"logs\\ssx3-2.log", MOVEFILE_REPLACE_EXISTING);
-            MoveFileExW(L"logs\\ssx3.log", L"logs\\ssx3-1.log", MOVEFILE_REPLACE_EXISTING);
-            if (freopen("logs\\ssx3.log", "w", stderr)) {
+        int own_log = type != FILE_TYPE_DISK && type != FILE_TYPE_CHAR;
+#else
+        struct stat st;
+        int own_log = !isatty(2) && !(fstat(2, &st) == 0 && S_ISREG(st.st_mode));
+#endif
+        if (own_log) {
+            ssx3_mkdir("logs");
+            ssx3_replace("logs" SSX3_SEP "ssx3-1.log", "logs" SSX3_SEP "ssx3-2.log");
+            ssx3_replace("logs" SSX3_SEP "ssx3.log", "logs" SSX3_SEP "ssx3-1.log");
+            if (freopen("logs" SSX3_SEP "ssx3.log", "w", stderr)) {
                 setvbuf(stderr, NULL, _IONBF, 0);
                 /* stdout into the same file: a valid stream first, then its handle shares the log's */
+#ifdef _WIN32
                 if (freopen("NUL", "w", stdout)) _dup2(_fileno(stderr), _fileno(stdout));
+#else
+                if (freopen("/dev/null", "w", stdout)) dup2(fileno(stderr), fileno(stdout));
+#endif
                 setvbuf(stdout, NULL, _IONBF, 0);
             }
         }
@@ -959,7 +1216,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         size_t i;
         for (i = 0; i < sizeof defaults / sizeof defaults[0]; i++)
             if (!getenv(defaults[i][0]))
-                _putenv_s(defaults[i][0], defaults[i][1]);
+                ssx3_setenv(defaults[i][0], defaults[i][1]);
     }
 
     /* The F1 menu's settings (ssx3.toml next to the exe), before anything
@@ -970,13 +1227,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     printf("=== SSX 3 - Static Recompilation ===\n");
     printf("Loading XBE...\n");
 
-    /* Install VEH handler (first handler in chain) */
-    /* Load symbols up front rather than from inside the handler: at fault
-     * time the process is already in a bad way, and SymInitialize
-     * allocates. Failure is not fatal -- the handler prints no name. */
-    SymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
-    SymInitialize(GetCurrentProcess(), NULL, TRUE);
+    /* The fault handler (first in the chain), its symbols loaded up front. */
+    ssx3_symbols_init();
+#ifdef _WIN32
     AddVectoredExceptionHandler(1, veh_handler);
+#else
+    install_fault_handler();
+#endif
 
     /* Step 1: Load XBE */
     if (!load_xbe(YOUR_GAME_XBE_PATH, &xbe_data, &xbe_size)) {
@@ -1033,31 +1290,24 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
          * SSX3_USER_DIR moves the whole folder (test runs); RECOMP_SAVE_DIR
          * just the saves. */
         extern void xbox_path_init(const char *game_dir, const char *save_dir);
-        wchar_t dir[MAX_PATH];
-        char save[MAX_PATH * 3];
-        const char *save_dir = NULL;
+        extern void ssx3_hdtex_init(const char *user_dir);
+        char dir[MAX_PATH * 3];
         const char *user = getenv("SSX3_USER_DIR");
         int have = 0;
         if (user && *user)
-            have = MultiByteToWideChar(CP_UTF8, 0, user, -1, dir, MAX_PATH) > 0;
-        else if (GetFileAttributesW(L"portable.txt") != INVALID_FILE_ATTRIBUTES)
+            have = (size_t)snprintf(dir, sizeof dir, "%s", user) < sizeof dir;
+        else if (ssx3_exists("portable.txt"))
             /* Portable (the setup writes portable.txt next to ssx3.exe, as SSX
              * 2012's does): everything in userdata\ here; the folder moves as
-             * a whole. The working directory is the exe's (above). */
-            have = GetFullPathNameW(L"userdata", MAX_PATH, dir, NULL) > 0;
+             * a whole. */
+            have = ssx3_exe_dir(dir, sizeof dir - 16) && strcat(dir, SSX3_SEP "userdata") != NULL;
         else
-            have = SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PERSONAL, NULL, 0, dir)) &&
-                   wcscat_s(dir, MAX_PATH, L"\\ssx3") == 0;
-        if (have) {
-            CreateDirectoryW(dir, NULL);
-            if (WideCharToMultiByte(CP_UTF8, 0, dir, -1, save, (int)sizeof save, NULL, NULL) > 0)
-                save_dir = save;
-        }
-        xbox_path_init(YOUR_GAME_DIR, save_dir);
-        if (have) {
-            extern void ssx3_hdtex_init(const wchar_t *user_dir);
+            have = ssx3_default_user_dir(dir, sizeof dir);
+        if (have)
+            ssx3_mkdir(dir);
+        xbox_path_init(YOUR_GAME_DIR, have ? dir : NULL);
+        if (have)
             ssx3_hdtex_init(dir);   /* HD texture packs in <saves>\textures */
-        }
     }
 
     /* Step 5: Initialize kernel bridge (thunk table in Xbox memory) */
@@ -1129,9 +1379,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     }
 
     CreateThread(NULL, 0, cheats_thread, NULL, 0, NULL);
+    g_xbox_path_redirect = grab_controls_redirect;
+#ifdef _WIN32
     if (getenv("SSX3_SNAP"))
         CreateThread(NULL, 0, snap_thread, NULL, 0, NULL);
-    g_xbox_path_redirect = grab_controls_redirect;
     {
         const char *p = getenv("SSX3_PROFILE");
         if (p && atoi(p) > 0)
@@ -1146,6 +1397,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
             CreateThread(NULL, 0, hang_sampler,
                          (LPVOID)(uintptr_t)(atoi(s) * 1000), 0, NULL);
     }
+#endif
 
     /* Step 7: Call the recompiled entry point */
     printf("\nStarting game...\n");
@@ -1204,10 +1456,26 @@ static BOOL load_xbe(const char *path, void **out_data, size_t *out_size)
     return TRUE;
 }
 
-/* Console entry point (for debugging -- lets you see printf output) */
+#ifdef _WIN32
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
+                   LPSTR lpCmdLine, int nCmdShow)
+{
+    (void)hInstance;
+    (void)hPrevInstance;
+    (void)lpCmdLine;
+    (void)nCmdShow;
+    return ssx3_main();
+}
+#endif
+
+/* Linux's entry point; on Windows a console build's (for debugging -- lets you see printf output) */
 int main(int argc, char **argv)
 {
     (void)argc;
+#ifdef _WIN32
     (void)argv;
-    return WinMain(GetModuleHandle(NULL), NULL, GetCommandLineA(), SW_SHOW);
+#else
+    g_argv = argv;
+#endif
+    return ssx3_main();
 }

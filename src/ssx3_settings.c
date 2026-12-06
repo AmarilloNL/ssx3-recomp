@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <windows.h>
+#include "ssx3_host.h"
 
 #include "nv2a_vk.h"
 #include "apu_xaudio2.h"
@@ -71,25 +71,17 @@ void ssx3_controls_preset(int profile, int out[SSX3_ACT_COUNT])
 
 /* ssx3.toml next to ssx3.exe: TOML (one "key = value" a line), as SSX 2012's
  * ssx.toml, so a launcher can edit it too. */
-static void ini_path(wchar_t *out, DWORD n)
+static void ini_path(char *out, size_t n)
 {
-    DWORD len = GetModuleFileNameW(NULL, out, n);
-    wchar_t *slash;
-    if (!len || len >= n) {
-        wcscpy_s(out, n, L"ssx3.toml");
-        return;
-    }
-    slash = wcsrchr(out, L'\\');
-    if (slash)
-        slash[1] = 0;
+    if (ssx3_exe_dir(out, n - 16))
+        strcat(out, SSX3_SEP "ssx3.toml");
     else
-        out[0] = 0;
-    wcscat_s(out, n, L"ssx3.toml");
+        snprintf(out, n, "ssx3.toml");
 }
 
 void ssx3_settings_load(void)
 {
-    wchar_t path[MAX_PATH];
+    char path[1024];
     char line[256];
     FILE *f;
     size_t i;
@@ -106,8 +98,8 @@ void ssx3_settings_load(void)
     for (i = 0; i < SSX3_PROFILE_COUNT; i++)
         ssx3_controls_preset((int)i, g_ssx3_settings.binds[i]);
 
-    ini_path(path, MAX_PATH);
-    if (_wfopen_s(&f, path, L"r") || !f)
+    ini_path(path, sizeof path);
+    if (!(f = ssx3_fopen(path, "r")))
         return;
     while (fgets(line, sizeof line, f)) {
         char *eq = strchr(line, '='), *end;
@@ -147,13 +139,13 @@ void ssx3_settings_load(void)
 
 void ssx3_settings_save(void)
 {
-    wchar_t path[MAX_PATH], tmp[MAX_PATH + 8];
+    char path[1024], tmp[1024 + 8];
     FILE *f;
     size_t i;
 
-    ini_path(path, MAX_PATH);
-    swprintf_s(tmp, MAX_PATH + 8, L"%s.tmp", path);
-    if (_wfopen_s(&f, tmp, L"w") || !f)
+    ini_path(path, sizeof path);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    if (!(f = ssx3_fopen(tmp, "w")))
         return;
     fprintf(f, "# SSX 3 settings (F1 in the game). Changes there are saved here.\n");
     for (i = 0; i < sizeof kKeys / sizeof kKeys[0]; i++)
@@ -166,7 +158,7 @@ void ssx3_settings_save(void)
                 fprintf(f, "bind_%s_%s = %d\n", kProfileKeys[p], kActionKeys[a], g_ssx3_settings.binds[p][a]);
     }
     if (fclose(f) == 0)
-        MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING);   /* never a half-written file */
+        ssx3_replace(tmp, path);   /* never a half-written file */
 }
 
 void ssx3_settings_apply(int at_startup)
@@ -186,16 +178,16 @@ void ssx3_settings_apply(int at_startup)
     ssx3_hdtex_apply();
     if (at_startup) {
         if (!getenv("RECOMP_VSYNC") && !s->vsync)
-            _putenv_s("RECOMP_VSYNC", "0");
+            ssx3_setenv("RECOMP_VSYNC", "0");
         /* frame interpolation: the renderer reads it when it makes the device */
         if (!getenv("RECOMP_INTERP") && s->interpolation)
-            _putenv_s("RECOMP_INTERP", "1");
+            ssx3_setenv("RECOMP_INTERP", "1");
         /* Widescreen as the console's dashboard setting: the game draws its
          * 3D view for 16:9 and the window is 16:9. Menus and the HUD are 4:3
          * art, stretched as on a widescreen TV; movies are pillarboxed. */
         if (s->widescreen && !getenv("RECOMP_VIDEO_WIDESCREEN") && !getenv("RECOMP_WIDESCREEN")) {
-            _putenv_s("RECOMP_VIDEO_WIDESCREEN", "1");
-            _putenv_s("RECOMP_WIDESCREEN", "16:9");
+            ssx3_setenv("RECOMP_VIDEO_WIDESCREEN", "1");
+            ssx3_setenv("RECOMP_WIDESCREEN", "16:9");
         }
         if (s->win_w > 0 && s->win_h > 0)
             nv2a_vk_set_window_rect(s->win_x, s->win_y, s->win_w, s->win_h);

@@ -24,6 +24,13 @@
 #include <stdlib.h>   /* getenv */
 #include <string.h>   /* memcpy */
 
+/* The guest registers are thread-local, as the runtime defines them. */
+#ifdef _WIN32
+#define SSX3_TLS __declspec(thread)
+#else
+#define SSX3_TLS __thread
+#endif
+
 /* ── ICALL trace ring buffer ───────────────────────────────── */
 
 /*
@@ -48,7 +55,7 @@ typedef void (*recomp_func_t)(void);
 
 /* ── Register state (defined in xbox_memory_layout.c) ──────── */
 
-extern __declspec(thread) uint32_t g_eax;
+extern SSX3_TLS uint32_t g_eax;
 extern ptrdiff_t g_xbox_mem_offset;
 
 /* ── Manual function overrides ─────────────────────────────── */
@@ -216,7 +223,7 @@ void recomp_unimpl(const char *text, uint32_t va)
  * its progress to. */
 
 extern void nv2a_pb_set_semaphore_target(uint32_t guest_va);
-extern __declspec(thread) uint32_t g_esp;
+extern SSX3_TLS uint32_t g_esp;
 
 /* Point the pushbuffer executor's BACK_END_WRITE_SEMAPHORE_RELEASE writes at
  * the word D3D reads GPU progress from. Re-checked on every call because D3D
@@ -236,7 +243,7 @@ static void ssx3_sync_gpu_semaphore(void)
 
 /* D3D BlockOnTime(fence, flags) (sub_00234BE0): waits until the GPU semaphore
  * reaches fence. This runs first, then the game's own code. */
-extern __declspec(thread) uint32_t g_esp;
+extern SSX3_TLS uint32_t g_esp;
 volatile uint32_t g_ssx3_last_fence;    /* read by the hang sampler in main.c */
 void ssx3_block_on_time(void)
 {
@@ -266,7 +273,11 @@ static const char *const kSsx3Codes[] = {
  * thread while the main one sets the next event up -- with the codes put through the check there,
  * "Next event" after a won race stayed on "Loading..." for good. */
 unsigned long g_ssx3_main_thread;
+#ifdef _WIN32
 __declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
+#else
+unsigned int GetCurrentThreadId(void);   /* the toolkit's (platform/win32_compat.h) */
+#endif
 
 void ssx3_cheats_tick(void)
 {
@@ -330,7 +341,7 @@ volatile long g_ssx3_movie_frames;
  * is copied into the bound one when they differ. Only when both are the same
  * linear image (the D3D resource's Size word against the buffer's header),
  * inside contiguous memory. SSX3_MOVIE_COPY=0 turns it off. */
-extern __declspec(thread) uint32_t g_ecx;
+extern SSX3_TLS uint32_t g_ecx;
 
 static void ssx3_movie_show(uint32_t obj)
 {

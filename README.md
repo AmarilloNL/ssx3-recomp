@@ -101,6 +101,27 @@ disc's files are copied into the folder; nothing is downloaded from EA.
 **With [RecompLauncher](https://recomplauncher.com):** pick your disc image there, and it checks it,
 sets SSX 3 up, keeps it up to date and shows the game's settings on its page.
 
+### 🐧 Linux
+
+Download **`ssx3-linux-installer.sh`** from the [latest release](https://github.com/AmarilloNL/ssx3-recomp/releases/latest) and run it:
+
+```bash
+bash ssx3-linux-installer.sh
+```
+
+It asks for your SSX 3 disc image, installs the build tools it needs with your package manager
+(pacman, apt or dnf; it asks for your password), recompiles the game on your PC (**10 to 30 minutes**
+the first time) and adds **SSX 3** to your app menu. The game goes in `~/SSX3-PC/source/dist/SSX3`
+(`--folder` puts it elsewhere); your saves in `~/.local/share/ssx3`. Run the installer again to update.
+It needs SDL3, so a recent distribution: Arch and its relatives, Fedora 41, Ubuntu 25.04, Debian 13 or newer.
+
+### 🎮 Steam Deck
+
+The same installer, from **Desktop Mode** (Konsole). SteamOS can't install the build tools, so the
+build runs in a container (podman, part of SteamOS 3.5 and newer): the first time it downloads about
+500 MB for it. Then add `~/SSX3-PC/source/dist/SSX3/ssx3` to Steam as a **non-Steam game** to play it
+in Game Mode. **View + Menu** opens the settings (F1).
+
 ## 🔄 Updating
 
 Open `ssx3-recomp.exe` (or the `SSX 3` shortcut) and click **Check for updates**. It downloads the
@@ -150,7 +171,8 @@ the end of the name, and put it in `textures`. PNG, JPEG and BMP work.
 ## 💾 Saves and settings
 
 Both stay in the install folder: saves in `source\dist\SSX3\userdata`, settings in
-`source\dist\SSX3\ssx3.toml`.
+`source\dist\SSX3\ssx3.toml`. On Linux the settings are there too and the saves are in
+`~/.local/share/ssx3` (HD texture packs then go in `~/.local/share/ssx3/textures`).
 
 ## 🗑️ Uninstalling
 
@@ -159,6 +181,10 @@ Both stay in the install folder: saves in `source\dist\SSX3\userdata`, settings 
 | 1 | To keep your saves, copy `source\dist\SSX3\userdata` somewhere else first. |
 | 2 | Delete the SSX 3 folder (the one with `ssx3-recomp.exe`) and the `SSX 3` shortcut on your desktop. Nothing else of the port is on your PC. |
 | 3 | Optional: the build tools the setup installed stay, since other programs can use them too. Remove them in **Settings → Apps → Installed apps** (Visual Studio Build Tools 2022, LLVM, CMake, Python 3.13), and Ninja with `winget uninstall Ninja-build.Ninja`. |
+
+On Linux: delete `~/SSX3-PC` and `~/.local/share/applications/ssx3-recomp.desktop` (and
+`~/.local/share/ssx3` with your saves, if you want them gone too). On a Steam Deck, also the build
+container: `podman rmi $(podman images -q ssx3-build)`.
 
 ## ⚠️ Known limits
 
@@ -169,7 +195,8 @@ Both stay in the install folder: saves in `source\dist\SSX3\userdata`, settings 
 - **Frame interpolation is in beta:** your rider can leave a faint second image in tricks, busy places
   (Metro City) can drop to 30 fps for a while, and the rider select can flash. Off in F1 > Display.
 - A short drop to 30 fps in Metro City can also happen with frame interpolation off.
-- Windows only for now.
+- **Linux and Steam Deck are new:** tested on one Linux PC (CachyOS, NVIDIA); the Steam Deck build
+  hasn't been tried on a real Deck yet.
 
 ## 🛠️ Building from your disc (developers)
 

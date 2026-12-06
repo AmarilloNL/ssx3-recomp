@@ -40,9 +40,17 @@ set(XBOXRECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/xboxrecomp" CACHE PATH
 # The Vulkan renderer (toolkit src/nv2a_vk): SDL3 for its window, glslang from
 # the Vulkan SDK to compile its shaders at run time.
 set(XBOXRECOMP_VULKAN ON CACHE BOOL "" FORCE)
-set(SSX3_SDL3_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/deps/SDL3-3.4.20" CACHE PATH "SDL3 VC development package")
-list(APPEND CMAKE_PREFIX_PATH "${SSX3_SDL3_DIR}/cmake")
+if(WIN32)
+    set(SSX3_SDL3_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/deps/SDL3-3.4.20" CACHE PATH "SDL3 VC development package")
+    list(APPEND CMAKE_PREFIX_PATH "${SSX3_SDL3_DIR}/cmake")
+endif()   # Linux: SDL3, Vulkan and glslang from the system's packages
 
+if(NOT WIN32)
+    # Linux: no Direct3D 8 layer (its OpenGL back end is SDL 2; the Vulkan renderer draws);
+    # its header stays on the include path for the toolkit's umbrella header
+    set(XBOXRECOMP_BUILD_D3D8 OFF CACHE BOOL "" FORCE)
+    include_directories("${XBOXRECOMP_DIR}/src/d3d")
+endif()
 add_subdirectory(${XBOXRECOMP_DIR} ${CMAKE_BINARY_DIR}/xboxrecomp)
 
 # ── Recompiled game executable ──────────────────────────────────
@@ -61,6 +69,7 @@ set(GAME_SOURCES
     src/main.c
     src/recomp_manual.c
     src/ssx3_settings.c
+    src/ssx3_host.c
     src/ssx3_menu.cpp
     src/ssx3_hdtex.cpp
     # Add game-specific sources here, e.g.:
@@ -123,6 +132,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 )
 
 # Windows SDK libraries needed at link time
+if(WIN32)
 target_link_libraries(${PROJECT_NAME} PRIVATE
     d3d11
     dxgi
@@ -135,6 +145,16 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     # function's symbol, i.e. to the guest function that faulted.
     dbghelp
 )
+endif()
+
+if(NOT WIN32)
+    # HD texture packs: PNG through libpng (Windows: WIC)
+    find_package(PNG REQUIRED)
+    target_link_libraries(${PROJECT_NAME} PRIVATE PNG::PNG)
+    # the generated functions in the dynamic symbol table: a crash report names them (ssx3_host.c)
+    set_target_properties(${PROJECT_NAME} PROPERTIES ENABLE_EXPORTS ON)
+    target_link_libraries(${PROJECT_NAME} PRIVATE ${CMAKE_DL_LIBS})
+endif()
 
 # MSVC-specific: large address aware, increase section limit for big generated files
 if(MSVC)
