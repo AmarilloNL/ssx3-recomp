@@ -2763,10 +2763,10 @@ index 0000000..c185a12
 +#endif
 diff --git a/src/nv2a_gl/gl_vsh.c b/src/nv2a_gl/gl_vsh.c
 new file mode 100644
-index 0000000..44cf722
+index 0000000..c82959f
 --- /dev/null
 +++ b/src/nv2a_gl/gl_vsh.c
-@@ -0,0 +1,534 @@
+@@ -0,0 +1,559 @@
 +/*
 + * gl_vsh.c -- NV2A vertex microcode to GLSL.
 + *
@@ -3133,6 +3133,21 @@ index 0000000..44cf722
 + * nv2a_ib + gl_ViewIndex * 8 * 192 -- view 1 draws the frame between this one and the one before. */
 +int nv2a_shader_multiview;
 +
++/* s with its first from replaced by to (s itself if from is not there or out of memory). */
++static char *sub_once(char *s, const char *from, const char *to)
++{
++    char *at = strstr(s, from), *np;
++    size_t len = strlen(s), fl = strlen(from), tl = strlen(to), head;
++    if (!at || (np = (char *)malloc(len - fl + tl + 1)) == NULL)
++        return s;
++    head = (size_t)(at - s);
++    memcpy(np, s, head);
++    memcpy(np + head, to, tl);
++    memcpy(np + head + tl, at + fl, len - head - fl + 1);
++    free(s);
++    return np;
++}
++
 +const char *nv2a_gl_vsh_prelude(void)
 +{
 +    if (nv2a_shader_vk) {
@@ -3154,21 +3169,31 @@ index 0000000..44cf722
 +                /* Frame interpolation: in view 1 (the frame between) v0 is halfway between location
 +                 * 16 -- the frame before's position of a mesh the title moves itself -- and this
 +                 * one's; (0,0,0,-12345) there means none (nv2a_vk.c upload_vertices). */
-+                static const char from[] = "layout(location = 0) in vec4 v0;\n";
-+                static const char to[] =
++                char f[48], t[96];
++                int k;
++                pre[dc] = sub_once(pre[dc], "layout(location = 0) in vec4 v0;\n",
 +                    "layout(location = 0) in vec4 i_v0;\n"
 +                    "layout(location = 16) in vec4 i_v0p;\n"
 +                    "vec4 nv2a_v0() { return gl_ViewIndex == 1 && i_v0p.w != -12345.0 ? mix(i_v0p, i_v0, 0.5) : i_v0; }\n"
-+                    "#define v0 nv2a_v0()\n";
-+                char *at = strstr(pre[dc], from), *np;
-+                size_t len = strlen(pre[dc]);
-+                if (at && (np = (char *)malloc(len - (sizeof from - 1) + (sizeof to - 1) + 1)) != NULL) {
-+                    size_t head = (size_t)(at - pre[dc]);
-+                    memcpy(np, pre[dc], head);
-+                    memcpy(np + head, to, sizeof to - 1);
-+                    memcpy(np + head + sizeof to - 1, at + sizeof from - 1, len - head - (sizeof from - 1) + 1);
-+                    free(pre[dc]);
-+                    pre[dc] = np;
++                    "#define v0 nv2a_v0()\n");
++                /* An attribute the draw has no array for holds the title's SET_VERTEX_DATA value, the
++                 * same for both views. SSX 3 passes its camera matrix that way (v12..v15), so view 1
++                 * reads those from constants slot 1 instead: c[192 + n] blended, c[208].x which
++                 * attributes (nv2a_vk.c interp_draw). */
++                for (k = 1; k < 16; k++) {
++                    snprintf(f, sizeof f, "layout(location = %d) in vec4 v%d;\n", k, k);
++                    snprintf(t, sizeof t, "layout(location = %d) in vec4 i_v%d;\n#define v%d nv2a_va(%d, i_v%d)\n", k, k, k, k, k);
++                    pre[dc] = sub_once(pre[dc], f, t);
++                }
++                {
++                    static const char va[] =
++                        "vec4 nv2a_va(int n, vec4 v) { return gl_ViewIndex == 1 && (int(c[208].x) & (1 << n)) != 0 ? c[192 + n] : v; }\n";
++                    size_t len = strlen(pre[dc]);
++                    char *np = (char *)realloc(pre[dc], len + sizeof va);
++                    if (np) {
++                        memcpy(np + len, va, sizeof va);
++                        pre[dc] = np;
++                    }
 +                }
 +            }
 +        }
@@ -3607,10 +3632,10 @@ index 0000000..33158a6
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..5173c79
+index 0000000..019c439
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,9145 @@
+@@ -0,0 +1,9363 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -8814,8 +8839,34 @@ index 0000000..5173c79
 +        const float none[4] = { 0.0f, 0.0f, 0.0f, IPOS_NONE };
 +        memcpy(dst + const_at + NV2A_RAW_ATTRS * 16, none, 16);
 +    }
-+    if (s_ip_prev)
-+        memcpy(dst + prev_at, s_ip_prev, (size_t)nv * 16);
++    if (s_ip_prev) {
++        /* Each vertex's kept position, unless it is more than half the mesh's size (its spread) from
++         * where the vertex is now: that one gets the "none" marker and view 1 draws it where it is. A
++         * strip the title rebuilds each frame (a trail: its vertices shift along it) paired its new
++         * ends with old ones far off, and the in-between frame stretched a triangle across the screen. */
++        float *pv = (float *)(dst + prev_at), lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f }, c[4], lim;
++        memcpy(pv, s_ip_prev, (size_t)nv * 16);
++        for (v = 0; v < nv; v++) {
++            if (b->attr_direct & 1u)
++                attr_to_float4(b, 0, v, c);
++            else
++                memcpy(c, b->attrs + (size_t)v * NV2A_RAW_ATTRS * 4, 16);
++            for (i = 0; i < 3; i++) {
++                if (c[i] < lo[i]) lo[i] = c[i];
++                if (c[i] > hi[i]) hi[i] = c[i];
++            }
++        }
++        lim = 0.5f * ((hi[0] - lo[0]) + (hi[1] - lo[1]) + (hi[2] - lo[2]));
++        for (v = 0; v < nv; v++) {
++            float *q = pv + (size_t)v * 4;
++            if (b->attr_direct & 1u)
++                attr_to_float4(b, 0, v, c);
++            else
++                memcpy(c, b->attrs + (size_t)v * NV2A_RAW_ATTRS * 4, 16);
++            if (fabsf(q[0] - c[0]) + fabsf(q[1] - c[1]) + fabsf(q[2] - c[2]) > lim)
++                q[3] = IPOS_NONE;
++        }
++    }
 +
 +    for (a = 0; a < NV2A_RAW_ATTRS; a++) {
 +        memset(&bind[a], 0, sizeof bind[a]);
@@ -9139,14 +9190,14 @@ index 0000000..5173c79
 + *   RECOMP_INTERP_TEST=f   draw every frame with its constants blended f of the way back to the frame
 + *                          before (0.5: halfway), to see that pairing and blending hold */
 +#define IDRAW_MAX 4096
-+typedef struct { uint64_t key; uint32_t vhash, chash, pos, npos; float c[192][4]; } IDraw;
++typedef struct { uint64_t key; uint32_t vhash, chash, pos, npos, am, still; float c[192][4], ac[NV2A_RAW_ATTRS][4]; } IDraw;
 +/* Attribute 0 of the meshes the title moves itself, as float4, by frame (pos/npos: where in that
 + * frame's store, how many vertices): view 1 draws such a mesh halfway between its two positions. */
 +static float *s_ipos[2];
 +static uint32_t s_ipos_n[2], s_ipos_cap[2];
 +#define IPOS_MAX (4u << 20)                  /* floats a frame: 4 MB of float4 positions at most */
 +/* interp_prepare's result for the draw in progress (interp_draw) */
-+static struct { uint64_t key; uint32_t vh, ch; int ok; } s_ipd;
++static struct { uint64_t key; uint32_t vh, ch; int ok, far, jump; float chg; } s_ipd;
 +static IDraw *s_idraw[2];
 +static int s_idraw_n[2], s_idraw_cur, s_istat = -1;
 +static float s_itest;
@@ -9156,6 +9207,8 @@ index 0000000..5173c79
 + * 4.5 ms a frame in Metro City. */
 +static uint64_t s_pkey[IDRAW_MAX];
 +static uint32_t s_pch[IDRAW_MAX];
++static uint32_t s_pvh[IDRAW_MAX];              /* their vertex hashes */
++static uint8_t s_pnp[IDRAW_MAX];               /* whether their positions were kept */
 +static float s_ptr[IDRAW_MAX][8];
 +static uint8_t s_iused[IDRAW_MAX];
 +static uint64_t s_is_draws, s_is_paired, s_is_moved, s_is_frames, s_is_cut, s_is_dyn, s_is_vblend;
@@ -9181,6 +9234,73 @@ index 0000000..5173c79
 +    return n > 0.0f ? 2.0f * d / n : 0.0f;
 +}
 +
++/* The same for the attributes without an array (the title's SET_VERTEX_DATA values), each on its own:
++ * the most any one changed. Summed, the camera rows' big numbers hid the rest -- a draw paired with
++ * another that has a black colour (v1) or another depth offset (v6) was blended halfway to it, a
++ * dark patch of snow; one flickering against its neighbours. Another set of such attributes: 2. */
++static float interp_achange(const IDraw *p, const Nv2aRawBatch *b)
++{
++    uint32_t am = ~b->attr_present & 0xFFFFu, both = p->am & am;
++    float d, n, most = 0.0f;
++    int i, x;
++    if (p->am != am)
++        return 2.0f;
++    for (i = 0; i < NV2A_RAW_ATTRS; i++)
++        if (both & (1u << i)) {
++            float c;
++            d = n = 0.0f;
++            for (x = 0; x < 4; x++) {
++                float u = p->ac[i][x], v = b->attr_const[i][x];
++                d += u > v ? u - v : v - u;
++                n += (u > 0 ? u : -u) + (v > 0 ? v : -v);
++            }
++            c = n > 0.0f ? 2.0f * d / n : 0.0f;
++            if (c > most)
++                most = c;
++        }
++    return most;
++}
++
++/* This frame's attribute values (index, value) blended by a pair -> their in-between value. The camera
++ * is one for the frame: a draw not blended (a piece of the level just come into view, no pair; one
++ * that jumped) kept this frame's camera while the rest had the in-between one, half a frame apart --
++ * cracks in the level, the sky through them. Values that did not change are not kept. */
++#define IAC_N 2048
++static struct { float cur[4], mid[4]; uint64_t frame; uint32_t a; } s_iac[IAC_N];
++
++static uint32_t iac_slot(uint32_t a, const float *v)
++{
++    const uint8_t *q = (const uint8_t *)v;
++    uint32_t h = 2166136261u ^ a, i;
++    for (i = 0; i < 16; i++)
++        h = (h ^ q[i]) * 16777619u;
++    return h & (IAC_N - 1);
++}
++
++static void iac_put(uint32_t a, const float *cur, const float *mid)
++{
++    uint32_t k = iac_slot(a, cur), i;
++    for (i = 0; i < 8; i++, k = (k + 1) & (IAC_N - 1))
++        if (s_iac[k].frame != s_is_frames + 1 || (s_iac[k].a == a && !memcmp(s_iac[k].cur, cur, 16))) {
++            if (s_iac[k].frame == s_is_frames + 1)
++                return;                                   /* first one wins */
++            s_iac[k].frame = s_is_frames + 1;
++            s_iac[k].a = a;
++            memcpy(s_iac[k].cur, cur, 16);
++            memcpy(s_iac[k].mid, mid, 16);
++            return;
++        }
++}
++
++static const float *iac_get(uint32_t a, const float *cur)
++{
++    uint32_t k = iac_slot(a, cur), i;
++    for (i = 0; i < 8 && s_iac[k].frame == s_is_frames + 1; i++, k = (k + 1) & (IAC_N - 1))
++        if (s_iac[k].a == a && !memcmp(s_iac[k].cur, cur, 16))
++            return s_iac[k].mid;
++    return NULL;
++}
++
 +static int interp_on(void)
 +{
 +    if (s_istat < 0) {
@@ -9197,10 +9317,17 @@ index 0000000..5173c79
 +    return s_istat;
 +}
 +
++/* The draw's target, for its key: 0 the presented frame (its two buffers in turn), an off-screen
++ * surface its address. A pass into another target -- the rider drawn again into a texture for its
++ * shadow, the same mesh, texture and vertices with a camera close around it -- is never the pair of a
++ * draw in the frame: paired so (the positions tie), the in-between frame drew the rider halfway to
++ * that camera, bigger and out of place: the ghost of the whole rider. */
++static uint32_t s_itarget;
++
 +static uint64_t interp_key(const Nv2aRawBatch *b, uint32_t n)
 +{
 +    return prog_hash(b) ^ ((uint64_t)n << 40) ^ ((uint64_t)b->vertex_count << 20)
-+         ^ (uint64_t)b->tex_va[0] * 0x9E3779B97F4A7C15ull;
++         ^ (uint64_t)b->tex_va[0] * 0x9E3779B97F4A7C15ull ^ (uint64_t)s_itarget * 0xC2B2AE3D27D4EB4Full;
 +}
 +
 +static uint32_t interp_slot(uint64_t key) { return (uint32_t)(key ^ key >> 29) & (IDRAW_MAX * 2 - 1); }
@@ -9262,22 +9389,44 @@ index 0000000..5173c79
 + * the others are compared, the first IPAIR_CMP of them -- the rider's parts are far fewer. */
 +#define IPAIR_CMP 32
 +#define IPAIR_NEAR 3
-+static const IDraw *interp_pair(uint64_t key, const float (*c)[4], uint32_t chash)
++static float interp_achange(const IDraw *p, const Nv2aRawBatch *b);
++static const IDraw *interp_pair(uint64_t key, const float (*c)[4], uint32_t chash, uint32_t vh, const Nv2aRawBatch *b)
 +{
 +    const IDraw *prev = s_idraw[s_idraw_cur ^ 1];
 +    uint32_t h;
-+    int best = -1, n = 0, cand[IPAIR_CMP], i;
++    int best = -1, n = 0, cand[IPAIR_CMP], same[IPAIR_CMP], ns = 0, i;
 +    float best_t = 0.0f, best_d = 0.0f;
 +    for (h = interp_slot(key); s_islot[h] >= 0; h = (h + 1) & (IDRAW_MAX * 2 - 1)) {
 +        int k = s_islot[h];
-+        if (s_pkey[k] == key && !s_iused[k]) {
-+            if (s_pch[k] == chash && !memcmp(prev[k].c, c, VK_CONST_SIZE)) {
++        /* s_iused 2: taken by a draw with other vertices -- the draw with these very vertices, drawn
++         * after it, still gets its own record (else it took the next look-alike's, and so on down). */
++        if (s_pkey[k] == key && (!s_iused[k] || (s_iused[k] == 2 && s_pvh[k] == vh))) {
++            if (s_pch[k] == chash && s_pvh[k] == vh && !memcmp(prev[k].c, c, VK_CONST_SIZE)
++             && interp_achange(&prev[k], b) == 0.0f) {
 +                s_iused[k] = 1;
 +                return &prev[k];
 +            }
++            /* A mesh that stood still (no positions kept: a piece of the level) is the pair of a draw
++             * of those vertices only. A piece new in view has no record of its own and took a
++             * neighbour's: taken for a mesh the title moved, it was drawn with this frame's camera in
++             * the in-between frame (a crack beside it) and, its positions kept from then on, the next
++             * new piece was drawn halfway to it -- a hole in the ground, fragments in the air. */
++            if (s_pvh[k] != vh && !s_pnp[k])
++                continue;
 +            if (n < IPAIR_CMP)
 +                cand[n++] = k;
++            if (s_pvh[k] == vh && ns < IPAIR_CMP)
++                same[ns++] = k;
 +        }
++    }
++    /* Look-alikes with this draw's very vertices (a chunk of a level that stood still, or copies of
++     * one mesh placed by their constants) are its pair before any other. A level drawn in world space
++     * has the same constants (the camera) for all its look-alikes and one was kept at random below:
++     * a chunk paired with another was taken for moved and, with that one's positions kept, drawn
++     * halfway to it -- slabs of the level in the sky of the in-between frame. */
++    if (ns) {
++        memcpy(cand, same, sizeof(int) * (size_t)ns);
++        n = ns;
 +    }
 +    /* Ranked first by a cheap key, the translations (w of the title's c0..c7): only the nearest
 +     * IPAIR_NEAR, and whatever ties with them, get the full comparison -- a city of look-alikes
@@ -9311,10 +9460,12 @@ index 0000000..5173c79
 +    }
 +    if (n > 1) {
 +        /* Look-alikes with the very same constants (a city drawn in world space: only the camera)
-+         * compare the same: one of each is enough -- all of them tied and went through it all. */
++         * compare the same: one of each is enough -- all of them tied and went through it all. Not
++         * when their SET_VERTEX_DATA values differ: SSX 3 places copies of a mesh by those (v12..v15). */
 +        int j, m = 0;
 +        for (i = 0; i < n; i++) {
-+            for (j = 0; j < m && s_pch[cand[j]] != s_pch[cand[i]]; j++) { }
++            for (j = 0; j < m && (s_pch[cand[j]] != s_pch[cand[i]] || prev[cand[j]].am != prev[cand[i]].am
++                                  || memcmp(prev[cand[j]].ac, prev[cand[i]].ac, sizeof prev[0].ac)); j++) { }
 +            if (j == m)
 +                cand[m++] = cand[i];
 +        }
@@ -9323,7 +9474,7 @@ index 0000000..5173c79
 +    {
 +        float tc[IPAIR_CMP];
 +        for (i = 0; i < n; i++) {
-+            tc[i] = interp_change((const float (*)[4])prev[cand[i]].c, c);
++            tc[i] = interp_change((const float (*)[4])prev[cand[i]].c, c) + interp_achange(&prev[cand[i]], b);
 +            if (best < 0 || tc[i] < best_t) {
 +                best = cand[i];
 +                best_t = tc[i];
@@ -9345,7 +9496,7 @@ index 0000000..5173c79
 +            }
 +        }
 +    }
-+    s_iused[best] = 1;
++    s_iused[best] = s_pvh[best] == vh ? 1 : 2;
 +    return &prev[best];
 +}
 +
@@ -9401,8 +9552,36 @@ index 0000000..5173c79
 +    if (best < 0 || best == pk)
 +        return p;
 +    s_iused[pk] = 0;
-+    s_iused[best] = 1;
++    s_iused[best] = 2;
 +    return &prev[best];
++}
++
++/* How far a moved mesh's kept positions are, of its size: 4 vertices across it, their mean move over
++ * their spread. IFAR of it or more is too far to be the same mesh: a mesh the title moves itself moves
++ * less (a rider's parts: under a fifth of their size); a chunk of a level paired with another
++ * look-alike -- one that just came into view has no frame-before twin -- "moved" 0.5 (the chunk next
++ * door) to 10 times its size, and blended by position it was drawn halfway to the other one: a hole
++ * where it belongs, a slab of the level across the in-between frame. Tiny quads (sparks, snow) that
++ * fly far go the same way. Such a draw keeps its place and gets its pair's constants blended. */
++#define IFAR 0.4f
++static float interp_moved(const Nv2aRawBatch *b, const float *prev)
++{
++    uint32_t nv = b->vertex_count, at[4], i, k;
++    float c[4], lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f }, moved = 0.0f, size;
++    at[0] = 0; at[1] = nv / 3; at[2] = nv * 2 / 3; at[3] = nv - 1;
++    for (i = 0; i < 4; i++) {
++        if (b->attr_direct & 1u)
++            attr_to_float4(b, 0, at[i], c);
++        else
++            memcpy(c, b->attrs + (size_t)at[i] * NV2A_RAW_ATTRS * 4, 16);
++        for (k = 0; k < 3; k++) {
++            if (c[k] < lo[k]) lo[k] = c[k];
++            if (c[k] > hi[k]) hi[k] = c[k];
++            moved += fabsf(prev[(size_t)at[i] * 4 + k] - c[k]) * 0.25f;
++        }
++    }
++    size = (hi[0] - lo[0]) + (hi[1] - lo[1]) + (hi[2] - lo[2]);
++    return size > 0.0f ? moved / size : 99.0f;
 +}
 +
 +/* Before the draw's upload: its pair, and for a mesh the title moved itself whose positions the frame
@@ -9418,12 +9597,40 @@ index 0000000..5173c79
 +    s_ipd.key = interp_key(b, n);
 +    s_ipd.vh = interp_vhash(b);
 +    s_ipd.ch = interp_chash(b->vp_consts);
-+    s_ipair = p = interp_pair(s_ipd.key, b->vp_consts, s_ipd.ch);
++    s_ipair = p = interp_pair(s_ipd.key, b->vp_consts, s_ipd.ch, s_ipd.vh, b);
 +    s_ipd.ok = 1;
 +    if (s_interp && p && p->vhash != s_ipd.vh)
 +        s_ipair = p = interp_nearest_moved(b, s_ipd.key, p);
 +    if (s_interp && p && p->vhash != s_ipd.vh && p->npos && p->npos == b->vertex_count)
 +        s_ip_prev = s_ipos[s_idraw_cur ^ 1] + p->pos;
++    s_ipd.far = 0;
++    if (s_ip_prev && (b->attr_present & 1u) && interp_moved(b, s_ip_prev) >= IFAR) {
++        s_ip_prev = NULL;
++        s_ipd.far = 1;
++    }
++    /* A pair whose constants changed more than RECOMP_INTERP_CUT (35%; moving pairs change well under
++     * 2%) is not the same thing moved: not blended at all, the draw is this frame's in the in-between
++     * one. Only frames where most pairs jumped (a camera cut) used to be left whole; one jumped pair
++     * -- a piece of a level placed by its own matrix, paired with another copy -- was drawn halfway
++     * between the two, a slab across the sky. Decided here, before the upload binds location 16. */
++    s_ipd.jump = 0;
++    s_ipd.chg = 0.0f;
++    if (s_interp && p) {
++        if (s_icut < 0.0f) {
++            const char *e = getenv("RECOMP_INTERP_CUT");
++            s_icut = e ? (float)atof(e) : 0.35f;
++        }
++        s_ipd.chg = interp_change((const float (*)[4])p->c, b->vp_consts);
++        {
++            float ac = interp_achange(p, b);
++            if (ac > s_ipd.chg)
++                s_ipd.chg = ac;
++        }
++        if (s_ipd.chg > s_icut) {
++            s_ipd.jump = 1;
++            s_ip_prev = NULL;
++        }
++    }
 +}
 +
 +/* This draw's attribute 0 into this frame's store, for the next frame's in-between one. */
@@ -9464,8 +9671,24 @@ index 0000000..5173c79
 +    uint32_t vh, ch;
 +    (void)n;
 +    memcpy(out, b->vp_consts, VK_CONST_SIZE);
-+    if (mid)
++    if (mid) {
++        /* Slot 1 (unused: no instancing while s_interp): view 1's values of the attributes the draw
++         * has no array for -- 192 + n, which ones at 208.x (gl_vsh.c nv2a_va) -- this frame's unless
++         * blended below. SSX 3 passes its camera matrix that way (v12..v15); left as this frame's,
++         * the in-between frame drew everything with this frame's camera: the level not in between
++         * at all, the rider's bones halfway under the new camera, a ghost. */
 +        memcpy(mid, b->vp_consts, VK_CONST_SIZE);
++        memcpy(out[192], b->attr_const, NV2A_RAW_ATTRS * 16);
++        out[208][0] = (float)(~b->attr_present & 0xFFFFu);
++        out[208][1] = out[208][2] = out[208][3] = 0.0f;
++        if (s_interp) {
++            uint32_t a, ab = ~b->attr_present & 0xFFFFu;
++            const float *m;
++            for (a = 0; a < NV2A_RAW_ATTRS; a++)
++                if ((ab & (1u << a)) && (m = iac_get(a, b->attr_const[a])) != NULL)
++                    memcpy(out[192 + a], m, 16);
++        }
++    }
 +    if (!interp_on() || !s_ipd.ok)
 +        return;
 +    key = s_ipd.key;
@@ -9479,13 +9702,9 @@ index 0000000..5173c79
 +        if (mid) {
 +            /* a camera cut / respawn: blending two unrelated views would put things where they
 +             * never were -- the frame's own constants instead */
-+            float ch = interp_change((const float (*)[4])p->c, b->vp_consts);
++            float ch = s_ipd.chg;           /* interp_prepare */
 +            static const float edge[7] = { 0.01f, 0.02f, 0.05f, 0.10f, 0.20f, 0.35f, 0.60f };
 +            int k = 0;
-+            if (s_icut < 0.0f) {
-+                const char *e = getenv("RECOMP_INTERP_CUT");
-+                s_icut = e ? (float)atof(e) : 0.35f;
-+            }
 +            while (k < 7 && ch >= edge[k]) k++;
 +            s_is_change[k]++;
 +            /* new positions (moved on the CPU): with the frame before's positions kept (location
@@ -9493,10 +9712,22 @@ index 0000000..5173c79
 +             * so the mesh stays with its camera -- this frame's vertices under half the frame
 +             * before's camera put the rider out of place and too big. Kept as this frame's: it
 +             * showed the next pose early, a second rider in corners and tricks. */
-+            if (p->vhash == vh || s_ip_prev) {
++            if (s_ipd.jump) {
++                /* jumped: this frame's (interp_prepare) */
++            } else if (p->vhash == vh || s_ip_prev || s_ipd.far) {
++                uint32_t both = p->am & ~b->attr_present & 0xFFFFu;
++                int a, x;
 +                interp_blend(mid, b->vp_consts, (const float (*)[4])p->c, 0.5f);
++                for (a = 0; a < NV2A_RAW_ATTRS; a++)
++                    if (both & (1u << a))
++                        for (x = 0; x < 4; x++)
++                            out[192 + a][x] = 0.5f * (b->attr_const[a][x] + p->ac[a][x]);
++                for (a = 0; a < NV2A_RAW_ATTRS; a++)
++                    if ((both & (1u << a)) && memcmp(p->ac[a], b->attr_const[a], 16))
++                        iac_put((uint32_t)a, b->attr_const[a], out[192 + a]);
 +                s_is_vblend += p->vhash != vh;
 +            } else {
++                memcpy(out[192], b->attr_const, NV2A_RAW_ATTRS * 16);
 +                s_is_dyn++;
 +            }
 +            {   /* RECOMP_INTERP_LOG=<frame>: every pair of that frame and the next two (test) */
@@ -9522,8 +9753,17 @@ index 0000000..5173c79
 +        d->vhash = vh;
 +        d->chash = ch;
 +        memcpy(d->c, b->vp_consts, VK_CONST_SIZE);
++        memcpy(d->ac, b->attr_const, sizeof d->ac);
++        d->am = ~b->attr_present & 0xFFFFu;
 +        d->npos = 0;
-+        if (s_interp && p && p->vhash != vh)      /* moved by the title: keep its positions */
++        d->still = p && p->vhash == vh ? p->still + 1 : 0;      /* frames since it moved or came into view */
++        /* Moved by the title, now or in a frame before (its pair kept positions): keep its positions.
++         * Kept only when it moved, a mesh that stood still for a frame had none the frame it moved
++         * again and was drawn as this frame's in the in-between one -- a rider part in tricks, the
++         * second rider (93-97% of the meshes drawn that way, 50-60 vertices each). New in view: kept
++         * too, so its next frame can tell whether a draw with other vertices is that mesh moved
++         * (interp_pair). Not for good: a mesh still for 4 frames is one that stands (the level). */
++        if (s_interp && !s_ipd.far && !s_ipd.jump && (!p || p->vhash != vh || (p->npos && d->still <= 4)))
 +            interp_keep_positions(b, d);
 +    }
 +}
@@ -9561,6 +9801,8 @@ index 0000000..5173c79
 +        int j;
 +        s_pkey[k] = cur[k].key;
 +        s_pch[k] = cur[k].chash;
++        s_pvh[k] = cur[k].vhash;
++        s_pnp[k] = cur[k].npos != 0;
 +        for (j = 0; j < 8; j++)
 +            s_ptr[k][j] = cur[k].c[96 + j][3];
 +        while (s_islot[h] >= 0) h = (h + 1) & (IDRAW_MAX * 2 - 1);
@@ -9695,6 +9937,7 @@ index 0000000..5173c79
 +    s = target(&b->surface, b->zeta_va, &d);
 +    if (!s)
 +        return;
++    s_itarget = s->layers == 2 ? 0u : s->va;    /* interp_key */
 +    s_drew_any = 1;
 +    psh_key(r, &pk);
 +    {
