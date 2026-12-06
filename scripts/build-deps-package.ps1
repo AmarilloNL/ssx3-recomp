@@ -59,6 +59,9 @@ Licences: see licenses\ and the NOTICE file in the port's repository.
 "@
 
 if (Test-Path $Out) { Remove-Item $Out }
-Compress-Archive "$stage\*" $Out -CompressionLevel Optimal
+# .NET's zip writer, not Compress-Archive: that one (Windows PowerShell 5.1) writes paths with \,
+# which Linux's builder (scripts/build-ssx3-linux.sh) would otherwise unpack as file names.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($stage, $Out, [IO.Compression.CompressionLevel]::Optimal, $false)
 Remove-Item $stage -Recurse -Force
 Get-Item $Out | Select-Object Name, @{n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }

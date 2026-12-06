@@ -33530,7 +33530,7 @@ index 1f9836e..9b9f4f1 100644
      case 0x89: {                                /* MOV r/m, r     (store) */
          if (op[0] == 0x88)
 diff --git a/src/usb/ohci.c b/src/usb/ohci.c
-index 94c6b17..831754b 100644
+index 94c6b17..dc7457a 100644
 --- a/src/usb/ohci.c
 +++ b/src/usb/ohci.c
 @@ -20,6 +20,25 @@
@@ -33576,6 +33576,19 @@ index 94c6b17..831754b 100644
              }
          }
          if (endpoint == 0) {
+@@ -1105,8 +1125,10 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
+         /* Operational is HCFS == 10b in bits 7:6. Interrupting a controller
+          * the driver has not started yet is not a test of anything. */
+         if ((control & 0xC0u) != 0x80u) {
+-            if (++waited > 1500)              /* 30 s and it never started */
+-                break;
++            /* However long the title takes to get there: a slow first start (an HD texture pack
++             * indexed, a cold disk) took over 30 s, and this thread, having given up then, left
++             * the game without its controller for good. Waiting is a 20 ms sleep. */
++            ++waited;
+             continue;
+         }
+         if (!(enable & INTR_MIE))
 diff --git a/src/usb/usb_gamepad.c b/src/usb/usb_gamepad.c
 index bd00f3f..7f0f652 100644
 --- a/src/usb/usb_gamepad.c

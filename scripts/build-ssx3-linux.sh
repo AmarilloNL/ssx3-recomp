@@ -214,8 +214,19 @@ if [ "$(cat "$deps/.version" 2>/dev/null)" != "$deps_package" ]; then
     curl -fL --progress-bar -o "$zip" "$deps_url" || fail "Downloading the build package failed (is this PC online?)." 40
   fi
   rm -rf "$deps"
-  "$py" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$zip" "$deps" ||
-    fail "Unpacking the build package failed." 40
+  # (paths with \ as written by Windows' own zip tools are folders here too)
+  "$py" -c '
+import os, shutil, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+for i in z.infolist():
+    name = i.filename.replace("\\", "/")
+    if name.endswith("/") or ".." in name.split("/"):
+        continue
+    out = os.path.join(sys.argv[2], name)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with z.open(i) as src, open(out, "wb") as dst:
+        shutil.copyfileobj(src, dst)
+' "$zip" "$deps" || fail "Unpacking the build package failed." 40
   [ -n "$deps_zip" ] || rm -f "$zip"
   [ -f "$deps/xboxrecomp/CMakeLists.txt" ] || fail "The build package is incomplete (no xboxrecomp in it)." 40
   echo "$deps_package" > "$deps/.version"
