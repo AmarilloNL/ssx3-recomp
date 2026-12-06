@@ -117,8 +117,8 @@ bool DdsSmall(const std::wstring &path, uint32_t want, bool ps2, uint32_t *w, ui
     return ok;
 }
 
-// The whole file's levels, for the renderer (alpha x2 if ps2).
-bool DdsLoad(const std::wstring &path, bool ps2, Nv2aVkTexPicture *out) {
+// The whole file's levels, for the renderer (alpha x2 if ps2, 255 if opaque).
+bool DdsLoad(const std::wstring &path, bool ps2, bool opaque, Nv2aVkTexPicture *out) {
     FILE *f = _wfopen(path.c_str(), L"rb");
     if (!f) return false;
     Dds d;
@@ -140,7 +140,9 @@ bool DdsLoad(const std::wstring &path, bool ps2, Nv2aVkTexPicture *out) {
     }
     fclose(f);
     if (!ok) { free(data); return false; }
-    if (ps2)
+    if (opaque)
+        for (size_t k = 0; k < n; k += 16) bc7::OpaqueAlpha(data + k);
+    else if (ps2)
         for (size_t k = 0; k < n; k += 16) bc7::DoubleAlpha(data + k);
     out->w = d.w;
     out->h = d.h;
@@ -193,8 +195,10 @@ bool IsDds(const std::wstring &path) {
     return n > 4 && _wcsicmp(path.c_str() + n - 4, L".dds") == 0;
 }
 
-bool Load(const std::wstring &path, bool ps2, Nv2aVkTexPicture *out) {
-    const bool ok = IsDds(path) ? DdsLoad(path, ps2, out) : WicLoad(path, out);
+bool Load(const std::wstring &path, bool ps2, Nv2aVkTexPicture *out, bool opaque = false) {
+    const bool ok = IsDds(path) ? DdsLoad(path, ps2, opaque, out) : WicLoad(path, out);
+    if (ok && opaque && !out->bc7)
+        for (size_t k = 0; k < size_t(out->w) * out->h; ++k) static_cast<uint8_t *>(out->data)[k * 4 + 3] = 255;
     if (!ok) fprintf(stderr, "[HDTEX] can't read %ls (or over 4096 a side): the game's own texture\n", path.c_str());
     return ok;
 }
@@ -250,6 +254,35 @@ float Dist(const Thumb &a, const Thumb &b) {
         s += std::fabs(a.px[i] - b.px[i]) + std::fabs(a.px[i + 1] - b.px[i + 1]) +
              std::fabs(a.px[i + 2] - b.px[i + 2]) + 0.5f * std::fabs(a.px[i + 3] - b.px[i + 3]);
     return s / float(a.px.size() / 4) / 3.5f;
+}
+
+// Is the picture (big thumbnail t) the texture's (b) in its layout too, not only on average? Two
+// tests, measured on a course's 182 matches:
+//  - where it is light and dark: the correlation of the two brightness maps. Right matches 0.55
+//    and up; snow with ski tracks, ripples or rocks matched to plain snow, and a lightmap (black,
+//    one lit corner) matched to a black picture -- its slope went black -- 0.13 at most. A texture
+//    with no layout of its own (spread under 1) has nothing to compare.
+//  - the worst of 8 x 8 regions: right matches 27 at most, a lightmap matched to another one's
+//    lit corners 48.
+constexpr float kMinCorr = 0.4f, kFlatSpread = 1.0f, kWorstRegion = 30.0f;
+bool SameLayout(const Thumb &b, const std::vector<uint8_t> &t) {
+    constexpr int N = kBig * kBig, R = kBig / kSmall;
+    double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+    float reg[kSmall * kSmall][3] = {};
+    for (int i = 0; i < N; ++i) {
+        const float *p = &b.px[size_t(i) * 4];
+        const uint8_t *q = &t[size_t(i) * 4];
+        const double la = 0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2], lb = 0.3 * q[0] + 0.59 * q[1] + 0.11 * q[2];
+        sa += la; sb += lb; saa += la * la; sbb += lb * lb; sab += la * lb;
+        float *r = reg[(i / kBig / R) * kSmall + (i % kBig) / R];
+        for (int c = 0; c < 3; ++c) r[c] += p[c] - float(q[c]);
+    }
+    for (const auto &r : reg)
+        if ((std::fabs(r[0]) + std::fabs(r[1]) + std::fabs(r[2])) / float(3 * R * R) >= kWorstRegion) return false;
+    const double va = saa / N - sa / N * (sa / N), vb = sbb / N - sb / N * (sb / N);
+    if (va < double(kFlatSpread) * kFlatSpread) return true;
+    if (vb <= 1e-6) return false;
+    return (sab / N - sa / N * (sb / N)) / std::sqrt(va * vb) >= double(kMinCorr);
 }
 
 struct Candidate {
@@ -317,7 +350,10 @@ int Match(uint32_t w, uint32_t h, const uint32_t *bgra) {
     for (size_t k = 0; k < close.size() && k < 8 && close[k].first <= best + 3.0f; ++k) {
         const std::vector<uint8_t> &t = g_cands[close[k].second].t32;
         const float d = Dist(b, t);
-        if (d <= pick_d && Contrast(t.data(), t.size()) <= 2.0f * xc) { pick_d = d; pick = close[k].second; }
+        if (d <= pick_d && Contrast(t.data(), t.size()) <= 2.0f * xc && SameLayout(b, t)) {
+            pick_d = d;
+            pick = close[k].second;
+        }
     }
     return pick;
 }
@@ -361,7 +397,15 @@ int Replace(uint64_t key, uint32_t color, uint32_t w, uint32_t h, const uint32_t
     auto m = g_matched.find(key);
     const int c = m != g_matched.end() ? m->second : Match(w, h, pixels());
     if (m == g_matched.end()) RecordMatch(key, c);
-    const bool ok = c >= 0 && Load(g_cands[c].path, true, out);
+    // The game's own texture without transparency: so is the picture. The PS2 release cut some
+    // edges out (the snow trench's sides), and the ground the game covers with it showed black.
+    bool opaque = false;
+    if (c >= 0)
+        if (const uint32_t *px = pixels()) {
+            opaque = true;
+            for (size_t k = 0; k < size_t(w) * h && opaque; ++k) opaque = px[k] >> 24 == 255;
+        }
+    const bool ok = c >= 0 && Load(g_cands[c].path, true, out, opaque);
     if (ok) return 1;
     if (c >= 0) g_matched[key] = -1;
     return 0;
@@ -525,8 +569,8 @@ extern "C" void ssx3_hdtex_init(const wchar_t *user_dir) {
             }
         }
     }
-    // "m2": the matcher (a change in how it decides starts the matches over)
-    g_pack_sig = "m2 " + std::to_string(g_cands.size()) + " " + std::to_string(cand_bytes);
+    // "m3": the matcher (a change in how it decides starts the matches over)
+    g_pack_sig = "m3 " + std::to_string(g_cands.size()) + " " + std::to_string(cand_bytes);
     if (!g_cands.empty()) {
         LoadMatches();
         if (g_matched.empty())   // new or changed pack: matches start over

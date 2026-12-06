@@ -161,4 +161,33 @@ inline void DoubleAlpha(uint8_t *b) {
     }
 }
 
+// Alpha 255 everywhere (the fields DoubleAlpha rewrites, at their largest; modes 6 and 7 share
+// the p-bit with the colour, which moves its lowest bit at most). Modes 0-3 carry no alpha.
+inline void OpaqueAlpha(uint8_t *b) {
+    auto full = [b](int pos, int n, int pbit_pos) {
+        Put(b, pos, n, (1u << n) - 1);
+        if (pbit_pos >= 0) Put(b, pbit_pos, 1, 1);
+    };
+    switch (ModeOf(b)) {
+    case 4: {
+        const uint32_t rot = Get(b, 5, 2);
+        for (int e = 0; e < 2; ++e) rot ? full(8 + int(rot - 1) * 10 + e * 5, 5, -1) : full(38 + e * 6, 6, -1);
+        break;
+    }
+    case 5: {
+        const uint32_t rot = Get(b, 6, 2);
+        for (int e = 0; e < 2; ++e) rot ? full(8 + int(rot - 1) * 14 + e * 7, 7, -1) : full(50 + e * 8, 8, -1);
+        break;
+    }
+    case 6:
+        for (int e = 0; e < 2; ++e) full(49 + e * 7, 7, 63 + e);
+        break;
+    case 7:
+        for (int e = 0; e < 4; ++e) full(74 + e * 5, 5, 94 + e);
+        break;
+    default:
+        break;
+    }
+}
+
 }  // namespace bc7
