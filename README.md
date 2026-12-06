@@ -98,11 +98,12 @@ The setup recognises which one you have: pick your disc image and it builds that
 | --- | --- |
 | 1 | Download **`ssx3-recomp.exe`** from the [latest release](https://github.com/AmarilloNL/ssx3-recomp/releases/latest) and put it in a folder of its own, e.g. `C:\Games\SSX 3`. |
 | 2 | Run it, choose your SSX 3 disc image (`.iso`), then **Install**. |
-| 3 | The first time it installs the build tools it needs (Visual Studio Build Tools, LLVM, CMake, Ninja, Python; Windows asks for permission) and recompiles the game on your PC: **10 to 30 minutes**. |
+| 3 | It downloads the port's source (`ssx3-recomp-source.zip` of the same release, checked against the fingerprint the setup carries) and, the first time, the build tools it needs (Visual Studio Build Tools, LLVM, CMake, Ninja, Python; Windows asks for permission), then recompiles the game on your PC: **10 to 30 minutes**. |
 | 4 | **Play SSX 3**, or use the `SSX 3` shortcut on your desktop. |
 
 You need about **15 GB** of free space and an internet connection for the first install. Your
-disc's files are copied into the folder; nothing is downloaded from EA.
+disc's files are copied into the folder; nothing is downloaded from EA. The source zip is kept in the
+folder, so a rebuild works offline; you can also put it next to `ssx3-recomp.exe` yourself.
 
 **With [RecompLauncher](https://recomplauncher.com):** pick your disc image there, and it checks it,
 sets SSX 3 up, keeps it up to date and shows the game's settings on its page.
