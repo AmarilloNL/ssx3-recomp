@@ -60,7 +60,10 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 
 - [x] Two-player split screen: every connected controller reaches the game
 - [x] F1 > Controls button layouts on Linux and Steam Deck
-- [x] The game's Controller 1P / 2P setting (Default or Pro) kept between starts
+- [x] The game's own options kept between starts: sound, speed units, language, HUD and Controller 1P / 2P (Default or Pro)
+- [x] PS2 layout: nose and melancholy grabs and the uber rail tricks paired as on the PS2
+- [x] Unlock all no longer puts every song back in your playlist
+- [x] A simpler setup window, as the SSX (2012) port's
 
 **Done in 1.3.0**
 
@@ -103,9 +106,9 @@ The setup recognises which one you have: pick your disc image and it builds that
 | Step | |
 | --- | --- |
 | 1 | Download **`ssx3-recomp.exe`** from the [latest release](https://github.com/AmarilloNL/ssx3-recomp/releases/latest) and put it in a folder of its own, e.g. `C:\Games\SSX 3`. |
-| 2 | Run it, choose your SSX 3 disc image (`.iso`), then **Install**. |
+| 2 | Run it, click **Get started**, choose your SSX 3 disc image (`.iso`), then **Install**. |
 | 3 | It downloads the port's source (`ssx3-recomp-source.zip` of the same release, checked against the fingerprint the setup carries) and, the first time, the build tools it needs (Visual Studio Build Tools, LLVM, CMake, Ninja, Python; Windows asks for permission), then recompiles the game on your PC: **10 to 30 minutes**. |
-| 4 | **Play SSX 3**, or use the `SSX 3` shortcut on your desktop. |
+| 4 | Click **Play**, or use the `SSX 3` shortcut on your desktop. To rebuild or change the disc image later: **Install / Manage**. |
 
 You need about **15 GB** of free space and an internet connection for the first install. Your
 disc's files are copied into the folder; nothing is downloaded from EA. The source zip is kept in the
