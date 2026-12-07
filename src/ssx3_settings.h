@@ -30,6 +30,8 @@ typedef struct {
     int binds[3][10];   /* each profile's SSX3_ACT_* -> SSX3_BTN_* bits (any of them does it; 0: none) */
     int volume;         /* 0..100 */
     int vibration;      /* 1: controller rumble on */
+    int game_layout[2]; /* the game's own Controller 1P / 2P setting, 0 Default, 1 Pro: the game never loads
+                         * its saved options at start, so the port keeps it (main.c, game_layouts_tick) */
     int win_x, win_y, win_w, win_h;   /* the windowed rectangle; w = 0: default */
 } Ssx3Settings;
 

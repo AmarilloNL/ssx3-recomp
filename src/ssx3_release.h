@@ -23,6 +23,10 @@ extern const uint32_t ssx3_main_loop;    /* the main loop's object pointer (its 
  * My Rules' "Unlimited boost". */
 extern const uint32_t ssx3_rule_flags;
 
+/* The game's controller slots: 4 of 32 bytes (sub_00051020's table in Europe); a slot's byte at +0x0A is
+ * its Options > Controller Settings layout, 0 Default, 1 Pro (slot 0: Controller 1P, slot 1: 2P). */
+extern const uint32_t ssx3_pad_slots;
+
 /* Infinite money: each rider's money, a dword in the riders' records (0xF88 bytes each, 10 riders a
  * player, 2 players). Unlock all: the game's own cheat code check (the Options cheat screen's; cdecl,
  * (const char *code), al = 1 when it took one), and the pointer it makes its unlock managers behind

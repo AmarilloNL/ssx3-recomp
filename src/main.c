@@ -557,6 +557,41 @@ static const struct {
     { &g_ssx3_settings.cheat_head_start,    -0x10, 0,     4 },   /* player 1: head start */
 };
 
+/* The game's Options > Controller Settings layout per player (Default / Pro) is part of the options it
+ * saves, but it never loads them by itself: every start was back to Default. The port keeps it in
+ * ssx3.toml: put back once the game has set up its controller slots, and saved whenever it changes
+ * there (the menu, Load options, Reset options). */
+static void game_layouts_tick(void)
+{
+    static int applied, last[2];
+    volatile uint8_t *slots = (volatile uint8_t *)((uintptr_t)g_xbox_mem_offset + ssx3_pad_slots);
+    int k, changed = 0;
+    if (!applied) {
+        if (*(volatile uint32_t *)(slots + 4) == 0)               /* the slots aren't set up yet */
+            return;
+        for (k = 0; k < 2; k++)
+            slots[32 * k + 0x0A] = (uint8_t)(last[k] = g_ssx3_settings.game_layout[k]);
+        applied = 1;
+        fprintf(stderr, "[OPTIONS] game controller layouts put back: 1P %s, 2P %s\n",
+                last[0] ? "Pro" : "Default", last[1] ? "Pro" : "Default");
+        fflush(stderr);
+        return;
+    }
+    for (k = 0; k < 2; k++) {
+        int v = slots[32 * k + 0x0A];
+        if (v != last[k] && v <= 1) {
+            last[k] = g_ssx3_settings.game_layout[k] = v;
+            changed = 1;
+        }
+    }
+    if (changed) {
+        fprintf(stderr, "[OPTIONS] game controller layouts now 1P %s, 2P %s: saved\n",
+                last[0] ? "Pro" : "Default", last[1] ? "Pro" : "Default");
+        fflush(stderr);
+        ssx3_settings_save();
+    }
+}
+
 static DWORD WINAPI cheats_thread(LPVOID param)
 {
     int was[sizeof kRuleCheats / sizeof kRuleCheats[0]] = {0};
@@ -566,6 +601,7 @@ static DWORD WINAPI cheats_thread(LPVOID param)
         Sleep(100);
         if (!g_xbox_mem_offset || !ssx3_rule_flags)
             continue;
+        game_layouts_tick();
         for (i = 0; i < sizeof kRuleCheats / sizeof kRuleCheats[0]; i++) {
             volatile uint32_t *w = (volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + ssx3_rule_flags + kRuleCheats[i].at);
             int on = *kRuleCheats[i].on != 0;
@@ -646,45 +682,46 @@ static DWORD WINAPI cheats_thread(LPVOID param)
  * to the exe, with a beep: compared, they show where a value the player changed lives. */
 volatile long g_ssx3_snap_req;
 
-#ifdef _WIN32
 static DWORD WINAPI snap_thread(LPVOID param)
 {
     long done = 0;
-    wchar_t dir[MAX_PATH], path[MAX_PATH], *slash;
+    char dir[1024], path[1100];
+    FILE *f;
     (void)param;
-    GetModuleFileNameW(NULL, dir, MAX_PATH);
-    if ((slash = wcsrchr(dir, L'\\')))
-        slash[1] = 0;
-    wcscat_s(dir, MAX_PATH, L"snaps");
-    CreateDirectoryW(dir, NULL);
+    if (!ssx3_exe_dir(dir, sizeof dir - 16))
+        return 0;
+    strcat(dir, SSX3_SEP "snaps");
+    ssx3_mkdir(dir);
     for (;;) {
-        FILE *f;
         Sleep(50);
         if (g_ssx3_snap_req == done) {
-            /* or a test script's request: snaps\snap.req (taken, then deleted) */
-            swprintf_s(path, MAX_PATH, L"%s\\snap.req", dir);
-            if (!DeleteFileW(path))
+            /* or a test script's request: snaps/snap.req (taken, then deleted) */
+            snprintf(path, sizeof path, "%s" SSX3_SEP "snap.req", dir);
+            if (!ssx3_remove(path))
                 continue;
             g_ssx3_snap_req++;
         }
         done++;
-        swprintf_s(path, MAX_PATH, L"%s\\snap%ld.bin", dir, done);
-        if (!_wfopen_s(&f, path, L"wb") && f) {
+        snprintf(path, sizeof path, "%s" SSX3_SEP "snap%ld.bin", dir, done);
+        if ((f = ssx3_fopen(path, "wb"))) {
             fwrite((const void *)(uintptr_t)g_xbox_mem_offset, 1, 64u << 20, f);
             fclose(f);
         }
-        swprintf_s(path, MAX_PATH, L"%s\\snap%ld-c.bin", dir, done);
-        if (!_wfopen_s(&f, path, L"wb") && f) {
+        snprintf(path, sizeof path, "%s" SSX3_SEP "snap%ld-c.bin", dir, done);
+        if ((f = ssx3_fopen(path, "wb"))) {
             fwrite((const void *)((uintptr_t)g_xbox_mem_offset + 0x80000000u), 1, 64u << 20, f);
             fclose(f);
         }
-        fprintf(stderr, "[SNAP] snap%ld at t=%lu ms\n", done, (unsigned long)GetTickCount());
+        fprintf(stderr, "[SNAP] snap%ld at t=%lu ms\n", done, (unsigned long)ssx3_ticks_ms());
         fflush(stderr);
+#ifdef _WIN32
         MessageBeep(MB_OK);
+#endif
     }
     return 0;
 }
 
+#ifdef _WIN32
 static DWORD WINAPI profiler(LPVOID param)
 {
     enum { MAX_THREADS = 64, MAX_SAMPLES = 4 << 20 };
@@ -1380,9 +1417,9 @@ static int ssx3_main(void)
 
     CreateThread(NULL, 0, cheats_thread, NULL, 0, NULL);
     g_xbox_path_redirect = grab_controls_redirect;
-#ifdef _WIN32
     if (getenv("SSX3_SNAP"))
         CreateThread(NULL, 0, snap_thread, NULL, 0, NULL);
+#ifdef _WIN32
     {
         const char *p = getenv("SSX3_PROFILE");
         if (p && atoi(p) > 0)
