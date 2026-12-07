@@ -12,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Text;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -639,22 +640,31 @@ static class Builder {
   }
 }
 
-// The setup window's look: standard Windows controls in the port's dark blue (as the SSX (2012) port's).
+// The setup window's look: standard Windows controls in SSX 3's colours, those of the game's F1
+// settings menu (the sky, the deep blue header, the orange band) and its font, Nunito.
 static class Ui {
-  public static readonly Color Bg = Color.FromArgb(13, 20, 44);
-  public static readonly Color Surface = Color.FromArgb(19, 28, 60);
-  public static readonly Color FieldBg = Color.FromArgb(27, 38, 78);
-  public static readonly Color Hover = Color.FromArgb(36, 50, 98);
-  public static readonly Color Line = Color.FromArgb(37, 50, 94);
-  public static readonly Color Accent = Color.FromArgb(52, 120, 246);
-  public static readonly Color AccentHover = Color.FromArgb(84, 145, 255);
-  public static readonly Color Sky = Color.FromArgb(118, 172, 255);
-  public static readonly Color Ink = Color.FromArgb(240, 244, 255);
-  public static readonly Color Dim = Color.FromArgb(170, 181, 210);
-  public static readonly Color Faint = Color.FromArgb(108, 120, 156);
-  public static readonly Color Warn = Color.FromArgb(255, 183, 77);
-  public static readonly Color Good = Color.FromArgb(46, 212, 167);
-  public static readonly Color Bad = Color.FromArgb(255, 110, 110);
+  public static readonly Color Bg = Color.FromArgb(196, 223, 244);       // the sky
+  public static readonly Color Head = Color.FromArgb(43, 92, 143);        // the header's deep blue
+  public static readonly Color Foot = Color.FromArgb(56, 97, 138);        // the foot strip
+  public static readonly Color Band = Color.FromArgb(237, 110, 20);       // the orange band
+  public static readonly Color Accent = Color.FromArgb(184, 71, 10);      // orange buttons, the bar
+  public static readonly Color AccentHover = Band;
+  public static readonly Color Surface = Color.White;                     // text fields, the log, plain buttons
+  public static readonly Color Hover = Color.FromArgb(225, 238, 250);
+  public static readonly Color Line = Color.FromArgb(120, 150, 180);
+  public static readonly Color Ink = Color.FromArgb(18, 36, 61);          // text on the sky
+  public static readonly Color Dim = Color.FromArgb(33, 56, 82);
+  public static readonly Color Faint = Color.FromArgb(58, 76, 96);
+  public static readonly Color Light = Color.White;                       // text on the blue and the orange
+  public static readonly Color Pale = Color.FromArgb(214, 230, 245);      // softer text on the blue
+  public static readonly Color LinkText = Color.FromArgb(138, 58, 0);     // orange text on the sky
+  public static readonly Color Warn = Color.FromArgb(138, 58, 0);
+  public static readonly Color Good = Color.FromArgb(15, 95, 40);
+  public static readonly Color Bad = Color.FromArgb(155, 25, 20);
+  // The header's state, on the deep blue.
+  public static readonly Color HeadGood = Color.FromArgb(160, 240, 185);
+  public static readonly Color HeadWarn = Color.FromArgb(255, 196, 120);
+  public static readonly Color HeadBad = Color.FromArgb(255, 165, 155);
 
   // Sizes are given at 100% display scaling; fonts (in points) follow the scaling by themselves.
   static readonly float scale = DisplayScale();
@@ -663,8 +673,34 @@ static class Ui {
   }
   public static int D(float v) { return (int)Math.Round(v * scale); }
 
-  public static Font Regular(float pt) { return new Font("Segoe UI", pt); }
-  public static Font Semi(float pt) { return new Font("Segoe UI Semibold", pt); }
+  // Nunito, carried in this exe (build-installer.ps1 embeds it), for GDI+ and for GDI (the labels and
+  // TextRenderer); Segoe UI if it isn't there.
+  static readonly PrivateFontCollection fonts = new PrivateFontCollection();
+  static readonly FontFamily semiFamily = LoadFont("Nunito-SemiBold.ttf", "Nunito SemiBold");
+  static readonly FontFamily boldFamily = LoadFont("Nunito-ExtraBold.ttf", "Nunito ExtraBold");
+  [DllImport("gdi32.dll")]
+  static extern IntPtr AddFontMemResourceEx(IntPtr data, uint size, IntPtr reserved, ref uint count);
+
+  static FontFamily LoadFont(string resource, string family) {
+    try {
+      using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource)) {
+        if (s != null) {
+          var bytes = new byte[s.Length];
+          s.Read(bytes, 0, bytes.Length);
+          IntPtr mem = Marshal.AllocCoTaskMem(bytes.Length);  // kept for the program's life
+          Marshal.Copy(bytes, 0, mem, bytes.Length);
+          uint count = 0;
+          AddFontMemResourceEx(mem, (uint)bytes.Length, IntPtr.Zero, ref count);
+          fonts.AddMemoryFont(mem, bytes.Length);
+          foreach (FontFamily f in fonts.Families) if (f.Name == family) return f;
+        }
+      }
+    } catch (Exception) { }
+    return new FontFamily("Segoe UI");
+  }
+
+  public static Font Regular(float pt) { return new Font(semiFamily, pt); }
+  public static Font Semi(float pt) { return new Font(boldFamily, pt); }
 
   // Labels take their container's colour (BackColor is left unset).
   public static Label Text(string text, Font font, Color color) {
@@ -672,28 +708,44 @@ static class Ui {
   }
 
   public static LinkLabel Link(string text, Font font, string url) {
-    var l = new LinkLabel { Text = text, Font = font, LinkColor = Sky, ActiveLinkColor = AccentHover, UseMnemonic = false,
+    var l = new LinkLabel { Text = text, Font = font, LinkColor = LinkText, ActiveLinkColor = AccentHover, UseMnemonic = false,
                             LinkBehavior = LinkBehavior.HoverUnderline };
     if (url != null) l.LinkClicked += delegate { Process.Start(url); };
     return l;
   }
 
   public static Button Button(string text, bool primary) {
-    var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, ForeColor = Ink, Font = Semi(10f), UseMnemonic = false,
+    var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, Font = Semi(10f), UseMnemonic = false,
                          Cursor = Cursors.Hand };
     Style(b, primary);
     return b;
   }
 
+  // Primary: the orange bar, white text; the others: white, deep blue text (as the F1 menu's tabs).
   public static void Style(Button b, bool primary) {
-    b.BackColor = primary ? Accent : FieldBg;
+    b.BackColor = primary ? Accent : Surface;
+    b.ForeColor = primary ? Light : Ink;
     b.FlatAppearance.BorderColor = primary ? Accent : Line;
     b.FlatAppearance.MouseOverBackColor = primary ? AccentHover : Hover;
   }
 
   public static TextBox Field() {
-    return new TextBox { BackColor = FieldBg, ForeColor = Ink, BorderStyle = BorderStyle.FixedSingle, Font = Regular(10.5f) };
+    return new TextBox { BackColor = Surface, ForeColor = Ink, BorderStyle = BorderStyle.FixedSingle, Font = Regular(10.5f) };
   }
+}
+
+// The progress bar: an orange panel growing in a white one.
+class Bar : Panel {
+  readonly Panel fill = new Panel { BackColor = Ui.Accent };
+  float value;
+  public Bar() {
+    BackColor = Ui.Surface;
+    Controls.Add(fill);
+    Resize += delegate { Fit(); };
+  }
+  // 0..1
+  public float Value { get { return value; } set { this.value = value; Fit(); } }
+  void Fit() { fill.SetBounds(0, 0, (int)Math.Round(Width * Math.Max(0f, Math.Min(1f, value))), Height); }
 }
 
 // Places controls from top to bottom across a page.
@@ -748,7 +800,7 @@ class InstallerForm : Form {
   // Installation.
   Label installTitle, percentLabel, installStatus, elapsedLabel;
   LinkLabel detailsLink;
-  readonly ProgressBar bar = new ProgressBar { Maximum = 1000 };
+  readonly Bar bar = new Bar();
   float progress;
   readonly Label[] stageMarks = new Label[Builder.Stages.Length], stageLabels = new Label[Builder.Stages.Length];
   int shownStage = -1;
@@ -776,8 +828,6 @@ class InstallerForm : Form {
   bool firstBuild;
 
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
-  // Dark scroll bars for the log (Windows 10 1809 and later; older ones keep the light ones).
-  [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
 
   // folder: the SSX 3 folder. With the game built there the window opens on the overview, or with
   // setup on the Game files page (rebuild: and starts building at once); otherwise on Welcome.
@@ -795,16 +845,19 @@ class InstallerForm : Form {
     Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);  // ssx3.ico, embedded at compile time
 
     int w = ClientSize.Width, headH = Ui.D(64), footH = Ui.D(68);
-    var head = new Panel { Bounds = new Rectangle(0, 0, w, headH), BackColor = Ui.Surface };
-    var title = Ui.Text("SSX 3 PC Port", Ui.Semi(15f), Ui.Ink);
+    var head = new Panel { Bounds = new Rectangle(0, 0, w, headH), BackColor = Ui.Head };
+    var title = Ui.Text("SSX 3 PC Port", Ui.Semi(15f), Ui.Light);
     title.SetBounds(Ui.D(24), Ui.D(14), Ui.D(190), Ui.D(36));
-    pageTitle = Ui.Text("", Ui.Regular(12f), Ui.Dim);
+    pageTitle = Ui.Text("", Ui.Regular(12f), Ui.Pale);
     pageTitle.SetBounds(Ui.D(214), Ui.D(19), Ui.D(300), Ui.D(30));
-    stateLabel = Ui.Text("", Ui.Semi(10.5f), Ui.Good);
+    stateLabel = Ui.Text("", Ui.Semi(10.5f), Ui.HeadGood);
     stateLabel.TextAlign = ContentAlignment.MiddleRight;
     stateLabel.SetBounds(w - Ui.D(324), Ui.D(17), Ui.D(300), Ui.D(30));
     head.Controls.AddRange(new Control[] { title, pageTitle, stateLabel });
     Controls.Add(head);
+    // the orange band under the header, as in the game's menus
+    Controls.Add(new Panel { Bounds = new Rectangle(0, headH, w, Ui.D(5)), BackColor = Ui.Band });
+    headH += Ui.D(5);
 
     for (int i = 0; i < pages.Length; i++) {
       pages[i] = new Panel { Bounds = new Rectangle(0, headH, w, ClientSize.Height - headH - footH), Visible = false };
@@ -838,7 +891,9 @@ class InstallerForm : Form {
     base.OnHandleCreated(e);
     try {
       int on = 1;
-      DwmSetWindowAttribute(Handle, 20, ref on, 4);  // a dark title bar (Windows 10 2004 and later)
+      DwmSetWindowAttribute(Handle, 20, ref on, 4);  // a dark title bar: white caption text
+      int color = Ui.Head.R | (Ui.Head.G << 8) | (Ui.Head.B << 16);
+      DwmSetWindowAttribute(Handle, 35, ref color, 4);  // the header's blue (Windows 11)
     } catch (Exception) { }
   }
 
@@ -916,7 +971,7 @@ class InstallerForm : Form {
     var c = PageColumn(p);
     int percentW = Ui.D(120);
     installTitle = c.Place(Ui.Text("Installing SSX 3", Ui.Semi(16f), Ui.Ink), 0, c.Width - percentW, Ui.D(38));
-    percentLabel = c.Place(Ui.Text("0%", Ui.Semi(16f), Ui.Sky), c.Width - percentW, percentW, Ui.D(38));
+    percentLabel = c.Place(Ui.Text("0%", Ui.Semi(16f), Ui.Accent), c.Width - percentW, percentW, Ui.D(38));
     percentLabel.TextAlign = ContentAlignment.TopRight;
     c.Down(Ui.D(42));
     installStatus = c.Add(Ui.Text("", Ui.Regular(10f), Ui.Dim), Ui.D(24), Ui.D(8));
@@ -942,7 +997,6 @@ class InstallerForm : Form {
     logBox.ForeColor = Ui.Dim;
     logBox.BorderStyle = BorderStyle.None;
     logBox.Font = new Font("Consolas", 9f);
-    logBox.HandleCreated += delegate { try { SetWindowTheme(logBox.Handle, "DarkMode_Explorer", null); } catch (Exception) { } };
     logBox.Visible = false;
     c.Y = top;
     c.Add(logBox, p.Height - top - Ui.D(16), 0);
@@ -956,7 +1010,7 @@ class InstallerForm : Form {
     for (int i = 0; i < stageLabels.Length; i++) {
       stageMarks[i].Text = i < current ? "\u2713" : i > current ? "\u2022" : failedHere ? "\u2717" : "\u25B6";
       stageMarks[i].ForeColor = stageLabels[i].ForeColor =
-          i < current ? Ui.Good : i > current ? Ui.Faint : failedHere ? Ui.Bad : Ui.Sky;
+          i < current ? Ui.Good : i > current ? Ui.Faint : failedHere ? Ui.Bad : Ui.Accent;
     }
   }
 
@@ -1021,13 +1075,13 @@ class InstallerForm : Form {
   }
 
   void BuildFooter(Rectangle bounds) {
-    var foot = new Panel { Bounds = bounds, BackColor = Ui.Surface };
+    var foot = new Panel { Bounds = bounds, BackColor = Ui.Foot };
     int bw = Ui.D(170), bh = Ui.D(40), y = (bounds.Height - bh) / 2;
     nextButton.SetBounds(bounds.Width - Ui.D(24) - bw, y, bw, bh);
     backButton.SetBounds(nextButton.Left - Ui.D(12) - bw, y, bw, bh);
     nextButton.Click += delegate { Next(); };
     backButton.Click += delegate { Back(); };
-    footerText = Ui.Text("", Ui.Regular(9f), Ui.Dim);
+    footerText = Ui.Text("", Ui.Regular(9f), Ui.Pale);
     footerText.SetBounds(Ui.D(24), y, backButton.Left - Ui.D(40), bh);
     footerText.TextAlign = ContentAlignment.MiddleLeft;
     footerText.AutoEllipsis = true;
@@ -1119,11 +1173,11 @@ class InstallerForm : Form {
 
   // The state in the top right.
   void UpdateState() {
-    if (running) { stateLabel.Text = "Building  " + (int)(progress * 100) + "%"; stateLabel.ForeColor = Ui.Sky; }
-    else if (failed) { stateLabel.Text = cancelled ? "Build cancelled" : "Build failed"; stateLabel.ForeColor = Ui.Bad; }
-    else if (!Install.Built(folder)) { stateLabel.Text = "Not installed"; stateLabel.ForeColor = Ui.Warn; }
-    else if (Install.NeedsRebuild(folder)) { stateLabel.Text = "Rebuild needed"; stateLabel.ForeColor = Ui.Warn; }
-    else { stateLabel.Text = "Ready to play"; stateLabel.ForeColor = Ui.Good; }
+    if (running) { stateLabel.Text = "Building  " + (int)(progress * 100) + "%"; stateLabel.ForeColor = Ui.Light; }
+    else if (failed) { stateLabel.Text = cancelled ? "Build cancelled" : "Build failed"; stateLabel.ForeColor = Ui.HeadBad; }
+    else if (!Install.Built(folder)) { stateLabel.Text = "Not installed"; stateLabel.ForeColor = Ui.HeadWarn; }
+    else if (Install.NeedsRebuild(folder)) { stateLabel.Text = "Rebuild needed"; stateLabel.ForeColor = Ui.HeadWarn; }
+    else { stateLabel.Text = "Ready to play"; stateLabel.ForeColor = Ui.HeadGood; }
   }
 
   bool Valid() {
@@ -1220,7 +1274,7 @@ class InstallerForm : Form {
     installTitle.Text = "Installing SSX 3";
     footerText.Text = "Building version " + Install.AppVersion + Dot + folder;
     installTitle.ForeColor = Ui.Ink;
-    percentLabel.ForeColor = Ui.Sky;
+    percentLabel.ForeColor = Ui.Accent;
     installStatus.ForeColor = Ui.Dim;
     ShowStages(0, false);
     ShowLog(false);
@@ -1291,7 +1345,7 @@ class InstallerForm : Form {
     if (running) {
       float[] start = Builder.StageStart;
       progress = Math.Max(progress, Math.Min(.99f, start[s] + (start[s + 1] - start[s]) * frac));
-      bar.Value = (int)(progress * bar.Maximum);
+      bar.Value = progress;
       percentLabel.Text = (int)(progress * 100) + "%";
       ShowStages(s, false);
       UpdateState();
@@ -1314,7 +1368,7 @@ class InstallerForm : Form {
     clock.Stop();
     if (ok) {
       progress = 1;
-      bar.Value = bar.Maximum;
+      bar.Value = 1;
       percentLabel.Text = "100%";
       ShowStages(Builder.Stages.Length, false);
       TimeSpan t = clock.Elapsed;
