@@ -24,6 +24,7 @@ const uint32_t ssx3_main_loop = 0x003A930Cu;
 /* the rule flags (My Rules; bit 0 "Unlimited boost"; read by sub_00011B80..sub_00011BB0 and the rule checks) */
 const uint32_t ssx3_rule_flags = 0x00367FB4u;
 const uint32_t ssx3_pad_slots = 0x00367FDCu;
+const uint32_t ssx3_options_saved = 0x00345600u;
 
 /* rider 0's money (read by sub_0004DFE0); the cheat code check (called by the cheat screen at 0x00091663);
  * its managers' pointer (made by sub_0004BD50) */

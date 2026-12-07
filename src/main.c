@@ -439,12 +439,29 @@ static size_t bind_expr(int bits, const char *suffix, char *out, size_t cap)
     return o < cap ? o : cap - 1;
 }
 
-/* One line of input.map with the profile's buttons into out (cap bytes). */
-static void bind_line(const int *binds, const char *line, size_t len, char *out, size_t cap)
+/* The PS2 release pairs two of the combined grabs and two of the uber grinds the other way round from
+ * the Xbox one (players' reports, and GameFAQs' PS2 lists: nose is L1 + L2): the PS2 profile does as
+ * the PS2. Nose (Trick5) and melancholy (Trick6) swap mute and stalefish; the uber grinds on indy's
+ * (UberGrind1) and method's (UberGrind4) buttons swap those two. */
+static int ps2_swap(size_t r, int num, int act)
+{
+    static const struct { int rule, num1, num2, a, b; } kSwaps[] = {
+        { 0, 5, 6, SSX3_ACT_MUTE, SSX3_ACT_STALEFISH },           /* Trick5, Trick6 */
+        { 1, 1, 4, SSX3_ACT_INDY, ACT_METHOD_GRIND },             /* UberGrind1, UberGrind4 */
+    };
+    size_t s;
+    for (s = 0; s < sizeof kSwaps / sizeof kSwaps[0]; s++)
+        if ((int)r == kSwaps[s].rule && (num == kSwaps[s].num1 || num == kSwaps[s].num2))
+            return act == kSwaps[s].a ? kSwaps[s].b : act == kSwaps[s].b ? kSwaps[s].a : act;
+    return act;
+}
+
+/* One line of input.map with the profile's buttons into out (cap bytes); ps2: as the PS2 pairs them. */
+static void bind_line(const int *binds, int ps2, const char *line, size_t len, char *out, size_t cap)
 {
     size_t i = 0, o = 0, r, nl;
     const char *p = line;
-    int grind = binds[SSX3_ACT_METHOD] & ~binds[SSX3_ACT_BOOST];
+    int grind = binds[SSX3_ACT_METHOD] & ~binds[SSX3_ACT_BOOST], num = 0;
     char expr[160];
     if (!grind)
         grind = binds[SSX3_ACT_TWEAK];
@@ -459,8 +476,10 @@ static void bind_line(const int *binds, const char *line, size_t len, char *out,
     for (r = 0; r < sizeof kBindRules / sizeof kBindRules[0]; r++) {
         size_t ln = strlen(kBindRules[r].line), d = ln;
         while (d < nl && p[d] >= '0' && p[d] <= '9') d++;       /* Trick12, UberGrind3 */
-        if (!strncmp(p, kBindRules[r].line, ln) && d == nl)
+        if (!strncmp(p, kBindRules[r].line, ln) && d == nl) {
+            num = d > ln ? atoi(p + ln) : 0;
             break;
+        }
     }
     if (r == sizeof kBindRules / sizeof kBindRules[0]) {
         snprintf(out, cap, "%.*s", (int)len, line);
@@ -484,7 +503,7 @@ static void bind_line(const int *binds, const char *line, size_t len, char *out,
                     break;
             if (k < 4 && kBindRules[r].name[k]) {
                 char suffix[24] = "";
-                int act = kBindRules[r].act[k];
+                int act = ps2 ? ps2_swap(r, num, kBindRules[r].act[k]) : kBindRules[r].act[k];
                 if (j < len && line[j] == '.') {                  /* .pressed / .held: on each button */
                     size_t q = j + 1;
                     while (q < len && ident_char(line[q])) q++;
@@ -531,7 +550,7 @@ static int grab_controls_redirect(const char *xbox_path, xbox_host_char *host, D
     }
     fprintf(out, "// SSX 3 port: the game's input.map with F1 > Controls > %s\r\n", ssx3_profile_names[profile]);
     while (fgets(line, sizeof line, in)) {
-        bind_line(binds, line, strlen(line), conv, sizeof conv);
+        bind_line(binds, profile == SSX3_PROFILE_PS2, line, strlen(line), conv, sizeof conv);
         fputs(conv, out);
     }
     fclose(in);
@@ -557,23 +576,37 @@ static const struct {
     { &g_ssx3_settings.cheat_head_start,    -0x10, 0,     4 },   /* player 1: head start */
 };
 
-/* The game's Options > Controller Settings layout per player (Default / Pro) is part of the options it
- * saves, but it never loads them by itself: every start was back to Default. The port keeps it in
- * ssx3.toml: put back once the game has set up its controller slots, and saved whenever it changes
- * there (the menu, Load options, Reset options). */
-static void game_layouts_tick(void)
+/* The game's own options (its Options menu: sound, speed units, language, HUD, and Controller Settings'
+ * Default / Pro per player) are saved by its Save options, but it never loads them by itself: every
+ * start was back to the defaults. The port keeps them in ssx3.toml: put back once the game has set its
+ * defaults, and saved whenever they change (its menus, Load options, Reset options). Where they are:
+ * a dword of packed options 8 bytes after the rule flags (low bits the volumes, then DJ speech, Arcade
+ * SFX, speed units (bit 19)...; bits 25 and 28 (0x12000000) are set with the defaults) and a byte after it (HUD), and
+ * the controller slots 0x28 after them (32 bytes a slot, the layout byte at +0x0A). */
+static void game_options_tick(void)
 {
-    static int applied, last[2];
+    static int applied, last[2], last_word, last_hud;
     volatile uint8_t *slots = (volatile uint8_t *)((uintptr_t)g_xbox_mem_offset + ssx3_pad_slots);
+    volatile uint32_t *word = (volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + ssx3_rule_flags + 8);
+    volatile uint8_t *hud = (volatile uint8_t *)word + 4;
     int k, changed = 0;
     if (!applied) {
-        if (*(volatile uint32_t *)(slots + 4) == 0)               /* the slots aren't set up yet */
-            return;
+        if (*(volatile uint32_t *)(slots + 4) == 0 || (*word & 0x12000000u) != 0x12000000u)
+            return;                                               /* the defaults aren't set yet */
         for (k = 0; k < 2; k++)
             slots[32 * k + 0x0A] = (uint8_t)(last[k] = g_ssx3_settings.game_layout[k]);
+        if (g_ssx3_settings.game_options >= 0 && ((uint32_t)g_ssx3_settings.game_options & 0x12000000u) == 0x12000000u)
+            *word = (uint32_t)g_ssx3_settings.game_options;
+        if (g_ssx3_settings.game_hud >= 0)
+            *hud = (uint8_t)g_ssx3_settings.game_hud;
+        /* and the game's saved copy, which its Options menu puts back when it opens */
+        *(volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + ssx3_options_saved) = *word;
+        *(volatile uint8_t *)((uintptr_t)g_xbox_mem_offset + ssx3_options_saved + 4) = *hud;
+        last_word = (int)(*word & 0x7FFFFFFFu);
+        last_hud = *hud;
         applied = 1;
-        fprintf(stderr, "[OPTIONS] game controller layouts put back: 1P %s, 2P %s\n",
-                last[0] ? "Pro" : "Default", last[1] ? "Pro" : "Default");
+        fprintf(stderr, "[OPTIONS] the game's options put back: %08X %02X, controllers 1P %s, 2P %s\n",
+                (unsigned)last_word, (unsigned)last_hud, last[0] ? "Pro" : "Default", last[1] ? "Pro" : "Default");
         fflush(stderr);
         return;
     }
@@ -584,9 +617,17 @@ static void game_layouts_tick(void)
             changed = 1;
         }
     }
+    if ((int)(*word & 0x7FFFFFFFu) != last_word && (*word & 0x12000000u) == 0x12000000u) {
+        last_word = g_ssx3_settings.game_options = (int)(*word & 0x7FFFFFFFu);
+        changed = 1;
+    }
+    if (*hud != last_hud) {
+        last_hud = g_ssx3_settings.game_hud = *hud;
+        changed = 1;
+    }
     if (changed) {
-        fprintf(stderr, "[OPTIONS] game controller layouts now 1P %s, 2P %s: saved\n",
-                last[0] ? "Pro" : "Default", last[1] ? "Pro" : "Default");
+        fprintf(stderr, "[OPTIONS] the game's options now %08X %02X, controllers 1P %s, 2P %s: saved\n",
+                (unsigned)last_word, (unsigned)last_hud, last[0] ? "Pro" : "Default", last[1] ? "Pro" : "Default");
         fflush(stderr);
         ssx3_settings_save();
     }
@@ -601,7 +642,7 @@ static DWORD WINAPI cheats_thread(LPVOID param)
         Sleep(100);
         if (!g_xbox_mem_offset || !ssx3_rule_flags)
             continue;
-        game_layouts_tick();
+        game_options_tick();
         for (i = 0; i < sizeof kRuleCheats / sizeof kRuleCheats[0]; i++) {
             volatile uint32_t *w = (volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + ssx3_rule_flags + kRuleCheats[i].at);
             int on = *kRuleCheats[i].on != 0;
@@ -1417,6 +1458,10 @@ static int ssx3_main(void)
 
     CreateThread(NULL, 0, cheats_thread, NULL, 0, NULL);
     g_xbox_path_redirect = grab_controls_redirect;
+    if (getenv("SSX3_TRACE_OPEN")) {
+        extern void ssx3_trace_open(const char *xbox_path);
+        g_xbox_path_hook = ssx3_trace_open;
+    }
     if (getenv("SSX3_SNAP"))
         CreateThread(NULL, 0, snap_thread, NULL, 0, NULL);
 #ifdef _WIN32

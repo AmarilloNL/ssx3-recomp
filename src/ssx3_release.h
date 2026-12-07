@@ -27,6 +27,10 @@ extern const uint32_t ssx3_rule_flags;
  * its Options > Controller Settings layout, 0 Default, 1 Pro (slot 0: Controller 1P, slot 1: 2P). */
 extern const uint32_t ssx3_pad_slots;
 
+/* The game's saved copy of its packed options (8 bytes; the live ones are 8 bytes after the rule flags):
+ * opening its Options menu puts the live ones back from it (sub_00050700 in Europe). */
+extern const uint32_t ssx3_options_saved;
+
 /* Infinite money: each rider's money, a dword in the riders' records (0xF88 bytes each, 10 riders a
  * player, 2 players). Unlock all: the game's own cheat code check (the Options cheat screen's; cdecl,
  * (const char *code), al = 1 when it took one), and the pointer it makes its unlock managers behind

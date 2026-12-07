@@ -299,6 +299,19 @@ void ssx3_cheats_tick(void)
     sp = g_esp;
     for (i = 0; i < sizeof kSsx3Codes / sizeof kSsx3Codes[0]; i++) {
         uint32_t str = (sp - 0x100u) & ~3u;       /* below the live stack: free */
+        /* The music code puts every song back in the playlist too: once per set of unlock managers
+         * (a new game, a loaded save), or no song could be taken out of the playlist for good. */
+        /* The music code unlocks every song and also puts every song back in each rider's playlist:
+         * run every 5 s, no song could be taken out of a playlist for good. Each rider's record (0xF88
+         * bytes from ssx3_money) has the unlocked songs at +0x4AC and the playlist at +0x4B4 (a bit per
+         * song, 8 bytes): a playlist keeps what it had, plus only the songs the code unlocked now. */
+        int music = !strcmp(kSsx3Codes[i], "djsuperstar");
+        uint32_t had[20][4];
+        size_t r, k;
+        if (music)
+            for (r = 0; r < 20; r++)
+                for (k = 0; k < 4; k++)
+                    had[r][k] = SSX3_MEM32(ssx3_money + 0xF88u * r + 0x4ACu + 4u * k);
         memcpy((void *)((uintptr_t)g_xbox_mem_offset + str), kSsx3Codes[i], strlen(kSsx3Codes[i]) + 1);
         g_esp = str - 4;
         SSX3_MEM32(g_esp) = str;                  /* the argument */
@@ -307,6 +320,13 @@ void ssx3_cheats_tick(void)
         ssx3_cheat_check();
         g_esp = sp;
         took += (g_eax & 0xFFu) == 1;
+        if (music)
+            for (r = 0; r < 20; r++)
+                for (k = 0; k < 2; k++) {
+                    uint32_t at = ssx3_money + 0xF88u * r + 0x4ACu + 4u * k;
+                    uint32_t unlocked_now = SSX3_MEM32(at) & ~had[r][k];
+                    SSX3_MEM32(at + 8u) = had[r][2 + k] | unlocked_now;
+                }
     }
     if (!said) {
         said = 1;
@@ -408,4 +428,25 @@ void ssx3_half_rate(void)
                 keep30 ? "" : "; kept at 60");
     }
     if (!keep30) *flag = 0;
+}
+
+/* Development: SSX3_TRACE_OPEN=<part of a file name>: when the game opens a file whose Xbox path has it,
+ * the code addresses on the guest stack (return addresses: who asked for it), newest first. */
+extern SSX3_TLS uint32_t g_esp;
+void ssx3_trace_open(const char *xbox_path)
+{
+    static const char *want;
+    uint32_t i;
+    if (!want)
+        want = getenv("SSX3_TRACE_OPEN");
+    if (!want || !strstr(xbox_path, want))
+        return;
+    fprintf(stderr, "[TRACE] %s opened; code addresses on the stack from esp 0x%08X:", xbox_path, g_esp);
+    for (i = 0; i < 160; i++) {
+        uint32_t v = SSX3_MEM32(g_esp + 4 * i);
+        if (v >= 0x00011000u && v < 0x00300000u)
+            fprintf(stderr, " +%u:%08X", 4 * i, v);
+    }
+    fprintf(stderr, "\n");
+    fflush(stderr);
 }
