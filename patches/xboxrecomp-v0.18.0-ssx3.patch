@@ -1109,7 +1109,7 @@ index b6e73e0..776d285 100644
 +}
 +#endif
 diff --git a/src/kernel/kernel_path.c b/src/kernel/kernel_path.c
-index b23dcb9..17e2238 100644
+index b23dcb9..a68b10c 100644
 --- a/src/kernel/kernel_path.c
 +++ b/src/kernel/kernel_path.c
 @@ -21,6 +21,12 @@
@@ -1143,6 +1143,28 @@ index b23dcb9..17e2238 100644
      fprintf(stderr, "  [PATH] %s\n", xbox_path);
      fflush(stderr);
      {
+@@ -937,6 +954,21 @@ BOOL xbox_translate_path(const char* xbox_path, xbox_host_char* host_path_buf, D
+     return TRUE;
+ 
+ translate:
++    /* As the Win32 backend: the title's hook sees the path, and its redirect may
++     * answer with a host file of its own (a rewritten copy). */
++    if (g_xbox_path_hook)
++        g_xbox_path_hook(xbox_path);
++    if (g_xbox_path_redirect && !s_in_redirect) {
++        int r;
++        s_in_redirect = 1;
++        r = g_xbox_path_redirect(xbox_path, host_path_buf, buf_size);
++        s_in_redirect = 0;
++        if (r) {
++            fprintf(stderr, "  [PATH] %s -> %s (redirected)\n", xbox_path, host_path_buf);
++            fflush(stderr);
++            return TRUE;
++        }
++    }
+     {
+         char remainder_posix[MAX_PATH];
+         snprintf(remainder_posix, sizeof(remainder_posix), "%s", remainder);
 diff --git a/src/kernel/kernel_xbox.c b/src/kernel/kernel_xbox.c
 index 41d8c21..9b027dc 100644
 --- a/src/kernel/kernel_xbox.c
@@ -33530,7 +33552,7 @@ index 1f9836e..9b9f4f1 100644
      case 0x89: {                                /* MOV r/m, r     (store) */
          if (op[0] == 0x88)
 diff --git a/src/usb/ohci.c b/src/usb/ohci.c
-index 94c6b17..dc7457a 100644
+index 94c6b17..1b92dfb 100644
 --- a/src/usb/ohci.c
 +++ b/src/usb/ohci.c
 @@ -20,6 +20,25 @@
@@ -33559,7 +33581,17 @@ index 94c6b17..dc7457a 100644
  /* Where the registers can be trapped. They are answered by faulting on the
   * aperture and decoding the instruction that touched it: the x86-64 decoder
   * under a Win32 VEH, or one POSIX decoder per arch under a SIGBUS/SIGSEGV
-@@ -679,7 +698,7 @@ static uint32_t ohci_do_td(OhciController *hc, uint32_t ed0, uint32_t td)
+@@ -187,7 +206,8 @@ static int s_device_hc;
+ /* Downstream ports the root hub reports in HcRhDescriptorA (RECOMP_USB_NDP,
+  * 1-4). Which slot XAPI gives a pad is decided by its port: see OHCI_PORTS. */
+ static unsigned s_ndp = OHCI_PORTS;
+-static int s_npads = 1;          /* RECOMP_USB_PADS */
++static int s_npads = 1;          /* RECOMP_USB_PADS; without it, as many as the host has */
++static int s_npads_fixed;        /* RECOMP_USB_PADS set */
+ static int s_enabled;
+ static int s_trace;
+ 
+@@ -679,7 +699,7 @@ static uint32_t ohci_do_td(OhciController *hc, uint32_t ed0, uint32_t td)
                  const char *e = getenv("RECOMP_RUMBLE");
                  rumble = !(e && *e == '0');
              }
@@ -33568,7 +33600,7 @@ index 94c6b17..dc7457a 100644
                  XBOX_VIBRATION v;
                  v.wLeftMotorSpeed  = (WORD)(r[2] | r[3] << 8);
                  v.wRightMotorSpeed = (WORD)(r[4] | r[5] << 8);
-@@ -687,6 +706,7 @@ static uint32_t ohci_do_td(OhciController *hc, uint32_t ed0, uint32_t td)
+@@ -687,6 +707,7 @@ static uint32_t ohci_do_td(OhciController *hc, uint32_t ed0, uint32_t td)
                      fprintf(stderr, "  [OHCI%d] rumble pad %d left %u right %u (ep %u)\n",
                              hc->index, pad, v.wLeftMotorSpeed, v.wRightMotorSpeed, endpoint);
                  xbox_InputSetState((DWORD)pad, &v);
@@ -33576,7 +33608,16 @@ index 94c6b17..dc7457a 100644
              }
          }
          if (endpoint == 0) {
-@@ -1105,8 +1125,10 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
+@@ -1079,7 +1100,7 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
+     unsigned held_off = 0;
+     int      held_off_warned = 0, held_off_forced = 0, gated = 0;
+     unsigned last_ack = 0;
+-    unsigned first_port = 0, settle = 0;
++    unsigned first_port = 0, settle = 0, recount = 0;
+ 
+     (void)unused;
+     {
+@@ -1105,8 +1126,10 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
          /* Operational is HCFS == 10b in bits 7:6. Interrupting a controller
           * the driver has not started yet is not a test of anything. */
          if ((control & 0xC0u) != 0x80u) {
@@ -33589,8 +33630,37 @@ index 94c6b17..dc7457a 100644
              continue;
          }
          if (!(enable & INTR_MIE))
+@@ -1136,6 +1159,20 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
+             fflush(stderr);
+         }
+ 
++        /* As many pads as the host has (RECOMP_USB_PADS fixes the number):
++         * counted about once a second, so a controller plugged in later
++         * arrives too. Never fewer -- one that goes away stays plugged in,
++         * idle, as the title then simply sees it not pressed. */
++        if (plugged && !s_npads_fixed && ++recount >= 50) {
++            int n = usb_gamepad_host_pads();
++            recount = 0;
++            if (n > s_npads) {
++                fprintf(stderr, "  [OHCI0] the host has %d controllers%c", n, 10);
++                fflush(stderr);
++                s_npads = n;
++            }
++        }
++
+         /* More pads, one at a time: each arrives after the previous one is
+          * configured, on the next port, so the driver enumerates them in
+          * turn and there is only ever one device at the default address.
+@@ -1367,6 +1404,7 @@ void xbox_OhciInit(void)
+         if (padspec) {
+             int n = atoi(padspec);
+             if (n >= 1 && n <= USB_GAMEPAD_MAX) s_npads = n;
++            s_npads_fixed = 1;
+         }
+         if ((unsigned)s_npads > s_ndp)
+             s_ndp = (unsigned)s_npads;      /* a port for every pad */
 diff --git a/src/usb/usb_gamepad.c b/src/usb/usb_gamepad.c
-index bd00f3f..7f0f652 100644
+index bd00f3f..d5ee9f9 100644
 --- a/src/usb/usb_gamepad.c
 +++ b/src/usb/usb_gamepad.c
 @@ -221,6 +221,15 @@ int usb_gamepad_control(int pad, const UsbSetup *setup, uint8_t *out, int max)
@@ -33650,7 +33720,24 @@ index bd00f3f..7f0f652 100644
                  snprintf(line, sizeof line, "%lu:%s", at, pending);
                  if (s_script_len >= PAD_SCRIPT_MAX - 1)
                      pad_script_compact(t);
-@@ -615,6 +658,10 @@ int usb_gamepad_report(int pad, uint8_t *out, int max)
+@@ -556,6 +599,16 @@ static void pad_script_apply(int pad, uint8_t *out)
+     }
+ }
+ 
++int usb_gamepad_host_pads(void)
++{
++    XBOX_INPUT_STATE state;
++    int i, n = 1;
++    for (i = 0; i < USB_GAMEPAD_MAX; i++)
++        if (xbox_InputGetState((DWORD)i, &state) == 0)
++            n = i + 1;
++    return n;
++}
++
+ int usb_gamepad_report(int pad, uint8_t *out, int max)
+ {
+     XBOX_INPUT_STATE state;
+@@ -615,6 +668,10 @@ int usb_gamepad_report(int pad, uint8_t *out, int max)
      }
  
      g = &state.Gamepad;
@@ -33661,6 +33748,21 @@ index bd00f3f..7f0f652 100644
      out[2] = (uint8_t)((g->wButtons & 0xFF) | synth);
      out[3] = (uint8_t)((g->wButtons >> 8) & 0xFF);
      for (i = 0; i < 8; i++)
+diff --git a/src/usb/usb_gamepad.h b/src/usb/usb_gamepad.h
+index 18291d7..0b88945 100644
+--- a/src/usb/usb_gamepad.h
++++ b/src/usb/usb_gamepad.h
+@@ -41,6 +41,10 @@ int usb_gamepad_report(int pad, uint8_t *out, int max);
+ uint8_t usb_gamepad_address(int pad);
+ int usb_gamepad_configured(int pad);
+ 
++/* How many controllers the host has, counted to the highest connected one (1 at least: the first is
++ * there for the keyboard either way). */
++int usb_gamepad_host_pads(void);
++
+ /* Up to four pads, one per Xbox controller port. Pad n is driven by host
+  * XInput pad n and by pad-script steps prefixed "p<n+1>-". */
+ #define USB_GAMEPAD_MAX 4
 diff --git a/src/video/CMakeLists.txt b/src/video/CMakeLists.txt
 index 3fafbe7..f181ffc 100644
 --- a/src/video/CMakeLists.txt
