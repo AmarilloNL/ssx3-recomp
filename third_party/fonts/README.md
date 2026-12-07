@@ -10,9 +10,3 @@ and 800 (ExtraBold), cut down to Basic Latin, Latin-1 and a few punctuation
 marks (bullet, dashes, quotes, ellipsis). They are compiled into ssx3.exe
 (CMakeLists.txt turns them into byte arrays); the builder puts OFL.txt next
 to the game as licenses/Nunito-OFL.txt.
-
-`setup/` holds the same two files with hinting added by ttfautohint 1.8.4
-(ttfautohint-py 0.6.1, default settings plus Windows compatibility), for the
-setup program (installer\build-installer.ps1 embeds them): Windows draws the
-setup's small text with them, and unhinted it comes out blurry. The game's
-menu draws its own text and keeps the unhinted files.

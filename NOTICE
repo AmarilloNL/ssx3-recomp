@@ -39,9 +39,8 @@ Libraries
     and Vulkan back ends), unmodified. The F1 settings menu.
   - Nunito (https://github.com/googlefonts/nunito), SIL Open Font License
     1.1, Copyright 2014 The Nunito Project Authors: third_party/fonts
-    (weight 600 and 800 instances, Latin subset), compiled into ssx3.exe
-    and into the setup, ssx3-recomp.exe. The licence is shipped as
-    licenses/Nunito-OFL.txt, and the setup carries it too (Nunito-OFL.txt).
+    (weight 600 and 800 instances, Latin subset), compiled into ssx3.exe.
+    The licence is shipped as licenses/Nunito-OFL.txt.
   - glslang and SPIRV-Tools from the LunarG Vulkan SDK, linked statically:
     glslang is BSD-3-Clause / MIT / Apache-2.0 (Khronos Group and others),
     SPIRV-Tools Apache-2.0 (Khronos Group). Their licence texts are in the

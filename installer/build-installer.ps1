@@ -38,12 +38,7 @@ if (-not $PackageOnly) {
     $cscArgs = @('/nologo', '/target:winexe', '/optimize+', '/platform:x64', "/out:$here\SSX3Setup.exe",
                  "/win32manifest:$here\app.manifest", "/keyfile:$here\setup.snk", "/win32icon:$here\ssx3.ico",
                  '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.IO.Compression.dll',
-                 '/r:System.IO.Compression.FileSystem.dll', "/resource:$id,source-id.txt", "/resource:$zipSha,source-sha256.txt",
-                 # The settings menu's font, hinted for sharp small text (third_party\fonts\README.md;
-                 # SIL OFL 1.1: third_party\fonts\OFL.txt, also in the source zip)
-                 "/resource:$root\third_party\fonts\setup\Nunito-SemiBold.ttf,Nunito-SemiBold.ttf",
-                 "/resource:$root\third_party\fonts\setup\Nunito-ExtraBold.ttf,Nunito-ExtraBold.ttf",
-                 "/resource:$root\third_party\fonts\OFL.txt,Nunito-OFL.txt")
+                 '/r:System.IO.Compression.FileSystem.dll', "/resource:$id,source-id.txt", "/resource:$zipSha,source-sha256.txt")
     & $csc @cscArgs "$here\SSX3Installer.cs"
     $failed = $LASTEXITCODE
     Remove-Item $id, $zipSha -ErrorAction SilentlyContinue
