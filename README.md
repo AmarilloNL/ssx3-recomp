@@ -17,7 +17,7 @@
 </div>
 
 > [!NOTE]
-> **Version 1.3.1, now also for Linux and Steam Deck.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.3.2, now also for Linux and Steam Deck.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!WARNING]
@@ -39,7 +39,7 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🚀 **Smooth on fast screens** | Frame interpolation (beta) for 100 Hz and faster screens: a frame drawn between each two the game makes (F1 > Display). |
 | 🖥️ **Sharper picture** | Render at 1x to 4x the original 640 x 480, with FXAA, SMAA or MSAA and up to 16x texture filtering. |
 | 📐 **16:9 widescreen** | The game's own widescreen mode. Menus are stretched, as on a widescreen TV; movies stay 4:3. |
-| 🎮 **Controllers and keyboard** | Controllers with vibration, and the keyboard (its layout is in the settings menu). Button layouts in F1 > Controls: Xbox, PS2 and Custom, each one yours to change. |
+| 🎮 **Controllers and keyboard** | Controllers with vibration, and the keyboard (its layout is in the settings menu). Two-player split screen with two controllers. Button layouts in F1 > Controls: Xbox, PS2 and Custom, each one yours to change. The game's own Default or Pro layout per player is kept between starts. |
 | 🖼️ **HD texture packs** | Put a pack in `userdata\textures` and the game draws its pictures instead of its own, PCSX2 packs of the PS2 release included. F1 can save the game's textures for making one. |
 | 🧪 **Cheats** | F1 > Cheats: unlimited boost, max uber and super uber, max stats, all gear, infinite money, unlock all, no knockdowns, head start, fast recovery and Super AI. |
 | 🔊 **Sound** | The game's 5.1 mix, down to stereo on both speakers. |
@@ -55,6 +55,12 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 **Being worked on**
 
 - [ ] Frame interpolation out of beta: the rider select flashing
+
+**Done in 1.3.2**
+
+- [x] Two-player split screen: every connected controller reaches the game
+- [x] F1 > Controls button layouts on Linux and Steam Deck
+- [x] The game's Controller 1P / 2P setting (Default or Pro) kept between starts
 
 **Done in 1.3.0**
 
@@ -197,11 +203,10 @@ container: `podman rmi $(podman images -q ssx3-build)`.
 
 - Only **SSX 3 (Europe) (En,Fr,De,Es)** and **SSX 3 (USA)** for the original Xbox are supported so far.
 - **60 fps only:** SSX 3 runs its game at 60 steps a second, so a higher frame rate would make the whole game faster.
-- Split screen at 60 fps hasn't been tested with two controllers yet.
 - Very rarely, a race stays on **Loading...** (cause not found yet). Restarting the game helps.
 - **Frame interpolation is in beta:** the rider select can flash. Off in F1 > Display.
-- **Linux and Steam Deck are new:** tested on one Linux PC (CachyOS, NVIDIA); the Steam Deck build
-  hasn't been tried on a real Deck yet.
+- **Linux and Steam Deck are new:** tested on one Linux PC (CachyOS, NVIDIA), and players report it
+  running on their Linux PCs and on a Steam Deck.
 
 ## 🛠️ Building from your disc (developers)
 
