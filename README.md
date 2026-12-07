@@ -63,7 +63,7 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 - [x] The game's own options kept between starts: sound, speed units, language, HUD and Controller 1P / 2P (Default or Pro)
 - [x] PS2 layout: nose and melancholy grabs and the uber rail tricks paired as on the PS2
 - [x] Unlock all no longer puts every song back in your playlist
-- [x] A simpler setup window, as the SSX (2012) port's
+- [x] A simpler setup window in SSX 3's colours
 
 **Done in 1.3.0**
 
