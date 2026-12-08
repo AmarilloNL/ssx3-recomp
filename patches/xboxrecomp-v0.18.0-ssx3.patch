@@ -499,11 +499,84 @@ index ae6228d..4d99382 100644
  endif()
  
  if(MSVC)
+diff --git a/src/input/keyboard.c b/src/input/keyboard.c
+index 99ffa12..4dcb13d 100644
+--- a/src/input/keyboard.c
++++ b/src/input/keyboard.c
+@@ -191,3 +191,27 @@ int xbox_InputKeyboardPoll(XBOX_INPUT_STATE *out)
+     xbox_InputKeyboardState(out);
+     return 1;
+ }
++
++/* The keyboard as a player of its own (xbox_InputSetKeyboardPlayer): -1, the
++ * default, adds it to pad 0; n makes it pad n alone, the host's controllers
++ * taking the other pads in order (two players: one at the keyboard, one with
++ * a controller). */
++static volatile long s_keyboard_player = -1;
++
++void xbox_InputSetKeyboardPlayer(int pad)
++{
++    s_keyboard_player = pad >= 0 && pad < XBOX_MAX_CONTROLLERS ? pad : -1;
++}
++
++int xbox_InputKeyboardPlayer(void)
++{
++    return (int)s_keyboard_player;
++}
++
++int xbox_InputHostPad(int pad)
++{
++    int k = (int)s_keyboard_player;
++    if (k < 0 || pad < k)
++        return pad;
++    return pad == k ? -1 : pad - 1;
++}
+diff --git a/src/input/keyboard.h b/src/input/keyboard.h
+index 59eafd1..d4e7036 100644
+--- a/src/input/keyboard.h
++++ b/src/input/keyboard.h
+@@ -120,6 +120,14 @@ void xbox_InputKeyboardBindings(struct InputBindings *b);
+  * xbox_InputKeyboardState(). */
+ int  xbox_InputKeyboardPoll(XBOX_INPUT_STATE *out);
+ 
++/* The keyboard as its own player: pad -1 (the default) adds it to pad 0, pad
++ * 0..3 makes it that pad alone, the host's controllers taking the other pads
++ * in order. xbox_InputHostPad: the host controller behind a pad, or -1 when
++ * that pad is the keyboard. */
++void xbox_InputSetKeyboardPlayer(int pad);
++int  xbox_InputKeyboardPlayer(void);
++int  xbox_InputHostPad(int pad);
++
+ /* The map, row by row (tests, and the table in README.md). */
+ enum { XBOX_KEY_BUTTON, XBOX_KEY_ANALOG, XBOX_KEY_AXIS };
+ enum { XBOX_KEY_LX, XBOX_KEY_LY, XBOX_KEY_RX, XBOX_KEY_RY };
 diff --git a/src/input/xinput_device.c b/src/input/xinput_device.c
-index 5175387..63c1ce4 100644
+index 5175387..0f2c2bd 100644
 --- a/src/input/xinput_device.c
 +++ b/src/input/xinput_device.c
-@@ -175,7 +175,46 @@ DWORD xbox_InputGetCapabilities(DWORD dwPort, DWORD dwFlags, XBOX_INPUT_CAPABILI
+@@ -82,9 +82,10 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
+     result = XInputGetState(dwPort, &xi_state);
+     if (result != ERROR_SUCCESS) {
+         g_controller_connected[dwPort] = FALSE;
+-        if (dwPort == 0) {
++        if (dwPort == 0 && xbox_InputKeyboardPlayer() < 0) {
+             /* Keyboard and mouse stand in for an absent pad, so the game is
+-             * playable with no controller plugged in. */
++             * playable with no controller plugged in (unless the keyboard is
++             * a player of its own, xbox_InputSetKeyboardPlayer). */
+             int kb;
+             memset(pState, 0, sizeof *pState);
+             kb = xbox_InputKeyboardPoll(pState);
+@@ -123,7 +124,7 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
+     pState->Gamepad.sThumbRX = xi_state.Gamepad.sThumbRX;
+     pState->Gamepad.sThumbRY = xi_state.Gamepad.sThumbRY;
+ 
+-    if (dwPort == 0)
++    if (dwPort == 0 && xbox_InputKeyboardPlayer() < 0)
+         keyboard_merge(pState);
+ 
+     /* Mouse+keyboard merges on top of a real pad too: the mouse owns the
+@@ -175,7 +176,46 @@ DWORD xbox_InputGetCapabilities(DWORD dwPort, DWORD dwFlags, XBOX_INPUT_CAPABILI
  /* ====================  SDL2 GameController backend  ===================== */
  /* ======================================================================== */
  
@@ -550,7 +623,7 @@ index 5175387..63c1ce4 100644
  
  static SDL_GameController *g_pads[XBOX_MAX_CONTROLLERS];
  static BOOL  g_controller_connected[XBOX_MAX_CONTROLLERS];
-@@ -222,6 +261,29 @@ static void refresh_controllers_locked(void)
+@@ -222,6 +262,29 @@ static void refresh_controllers_locked(void)
          }
      }
  
@@ -580,7 +653,7 @@ index 5175387..63c1ce4 100644
      count = SDL_NumJoysticks();
      for (int i = 0; i < count; i++) {
          SDL_GameController *controller;
-@@ -244,6 +306,7 @@ static void refresh_controllers_locked(void)
+@@ -244,6 +307,7 @@ static void refresh_controllers_locked(void)
              g_controller_connected[slot] = TRUE;
          }
      }
@@ -588,6 +661,24 @@ index 5175387..63c1ce4 100644
  }
  
  static SDL_GameController *controller_for_port_locked(DWORD port)
+@@ -300,7 +364,7 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
+     SDL_GameController *c = controller_for_port_locked(dwPort);
+     if (!c) {
+         SDL_UnlockJoysticks();
+-        if (dwPort == 0 && xbox_InputKeyboardPoll(pState))
++        if (dwPort == 0 && xbox_InputKeyboardPlayer() < 0 && xbox_InputKeyboardPoll(pState))
+             return ERROR_SUCCESS;
+         return ERROR_DEVICE_NOT_CONNECTED;
+     }
+@@ -348,7 +412,7 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
+         (SHORT)(-1 - SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY));
+     SDL_UnlockJoysticks();
+ 
+-    if (dwPort == 0)
++    if (dwPort == 0 && xbox_InputKeyboardPlayer() < 0)
+         keyboard_merge(pState);
+     return ERROR_SUCCESS;
+ }
 diff --git a/src/kernel/CMakeLists.txt b/src/kernel/CMakeLists.txt
 index 84634eb..433b31e 100644
 --- a/src/kernel/CMakeLists.txt
@@ -958,7 +1049,7 @@ index 0000000..c787872
 +
 +#endif /* XBOX_FRAME_TIME_H */
 diff --git a/src/kernel/kernel.h b/src/kernel/kernel.h
-index c2616e8..4fc827e 100644
+index c2616e8..ce04419 100644
 --- a/src/kernel/kernel.h
 +++ b/src/kernel/kernel.h
 @@ -572,6 +572,12 @@ BOOL xbox_translate_path(const char* xbox_path, xbox_host_char* host_path_buf, D
@@ -974,7 +1065,7 @@ index c2616e8..4fc827e 100644
  /*
   * Which tree a guest path lands in, from the same rule that translates it
   * (after the title's own drive links). Prints nothing and creates nothing,
-@@ -1327,4 +1333,24 @@ int xbox_VblankAckHeld(void);
+@@ -1327,4 +1333,26 @@ int xbox_VblankAckHeld(void);
  }
  #endif
  
@@ -992,6 +1083,8 @@ index c2616e8..4fc827e 100644
 +void xbox_InputSetBlocked(int blocked);
 +/* A port's vibration option: 0 ignores the title's rumble and stops the motors (usb/ohci.c). */
 +void xbox_InputSetRumble(int on);
++/* The keyboard as a player of its own: -1 adds it to pad 0, 0..3 makes it that pad (input/keyboard.c). */
++void xbox_InputSetKeyboardPlayer(int pad);
 +/* Run on the NV2A poll thread each pass: the renderer's own work there. */
 +extern void (*volatile g_xbox_nv2a_idle_hook)(void);
 +/* The port's window icon, a BMP kept for the run (window_icon.c). */
@@ -33552,10 +33645,17 @@ index 1f9836e..9b9f4f1 100644
      case 0x89: {                                /* MOV r/m, r     (store) */
          if (op[0] == 0x88)
 diff --git a/src/usb/ohci.c b/src/usb/ohci.c
-index 94c6b17..1b92dfb 100644
+index 94c6b17..765f4b5 100644
 --- a/src/usb/ohci.c
 +++ b/src/usb/ohci.c
-@@ -20,6 +20,25 @@
+@@ -14,12 +14,32 @@
+ #include "../kernel/kernel.h"
+ #include "usb_gamepad.h"
+ #include "../input/xinput_xbox.h"   /* xbox_InputSetState: rumble */
++#include "../input/keyboard.h"      /* xbox_InputHostPad: rumble to the right controller */
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
  #include <string.h>
  #include <stddef.h>
  
@@ -33581,7 +33681,7 @@ index 94c6b17..1b92dfb 100644
  /* Where the registers can be trapped. They are answered by faulting on the
   * aperture and decoding the instruction that touched it: the x86-64 decoder
   * under a Win32 VEH, or one POSIX decoder per arch under a SIGBUS/SIGSEGV
-@@ -187,7 +206,8 @@ static int s_device_hc;
+@@ -187,7 +207,8 @@ static int s_device_hc;
  /* Downstream ports the root hub reports in HcRhDescriptorA (RECOMP_USB_NDP,
   * 1-4). Which slot XAPI gives a pad is decided by its port: see OHCI_PORTS. */
  static unsigned s_ndp = OHCI_PORTS;
@@ -33591,7 +33691,7 @@ index 94c6b17..1b92dfb 100644
  static int s_enabled;
  static int s_trace;
  
-@@ -679,7 +699,7 @@ static uint32_t ohci_do_td(OhciController *hc, uint32_t ed0, uint32_t td)
+@@ -679,14 +700,16 @@ static uint32_t ohci_do_td(OhciController *hc, uint32_t ed0, uint32_t td)
                  const char *e = getenv("RECOMP_RUMBLE");
                  rumble = !(e && *e == '0');
              }
@@ -33600,15 +33700,17 @@ index 94c6b17..1b92dfb 100644
                  XBOX_VIBRATION v;
                  v.wLeftMotorSpeed  = (WORD)(r[2] | r[3] << 8);
                  v.wRightMotorSpeed = (WORD)(r[4] | r[5] << 8);
-@@ -687,6 +707,7 @@ static uint32_t ohci_do_td(OhciController *hc, uint32_t ed0, uint32_t td)
+                 if (s_trace)
                      fprintf(stderr, "  [OHCI%d] rumble pad %d left %u right %u (ep %u)\n",
                              hc->index, pad, v.wLeftMotorSpeed, v.wRightMotorSpeed, endpoint);
-                 xbox_InputSetState((DWORD)pad, &v);
+-                xbox_InputSetState((DWORD)pad, &v);
++                if (xbox_InputHostPad(pad) >= 0)   /* not the keyboard's pad */
++                    xbox_InputSetState((DWORD)xbox_InputHostPad(pad), &v);
 +                g_xbox_rumble_sent = 1;
              }
          }
          if (endpoint == 0) {
-@@ -1079,7 +1100,7 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
+@@ -1079,7 +1102,7 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
      unsigned held_off = 0;
      int      held_off_warned = 0, held_off_forced = 0, gated = 0;
      unsigned last_ack = 0;
@@ -33617,7 +33719,7 @@ index 94c6b17..1b92dfb 100644
  
      (void)unused;
      {
-@@ -1105,8 +1126,10 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
+@@ -1105,8 +1128,10 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
          /* Operational is HCFS == 10b in bits 7:6. Interrupting a controller
           * the driver has not started yet is not a test of anything. */
          if ((control & 0xC0u) != 0x80u) {
@@ -33630,7 +33732,7 @@ index 94c6b17..1b92dfb 100644
              continue;
          }
          if (!(enable & INTR_MIE))
-@@ -1136,6 +1159,20 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
+@@ -1136,6 +1161,20 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
              fflush(stderr);
          }
  
@@ -33651,7 +33753,7 @@ index 94c6b17..1b92dfb 100644
          /* More pads, one at a time: each arrives after the previous one is
           * configured, on the next port, so the driver enumerates them in
           * turn and there is only ever one device at the default address.
-@@ -1367,6 +1404,7 @@ void xbox_OhciInit(void)
+@@ -1367,6 +1406,7 @@ void xbox_OhciInit(void)
          if (padspec) {
              int n = atoi(padspec);
              if (n >= 1 && n <= USB_GAMEPAD_MAX) s_npads = n;
@@ -33660,13 +33762,15 @@ index 94c6b17..1b92dfb 100644
          if ((unsigned)s_npads > s_ndp)
              s_ndp = (unsigned)s_npads;      /* a port for every pad */
 diff --git a/src/usb/usb_gamepad.c b/src/usb/usb_gamepad.c
-index bd00f3f..d5ee9f9 100644
+index bd00f3f..25e6050 100644
 --- a/src/usb/usb_gamepad.c
 +++ b/src/usb/usb_gamepad.c
-@@ -221,6 +221,15 @@ int usb_gamepad_control(int pad, const UsbSetup *setup, uint8_t *out, int max)
+@@ -220,6 +220,16 @@ int usb_gamepad_control(int pad, const UsbSetup *setup, uint8_t *out, int max)
+ /* The host's own pad, through the layer that already maps one to XInput.
   * A real controller plugged into the PC drives this emulated one. */
  #include "../input/xinput_xbox.h"
- 
++#include "../input/keyboard.h"   /* the keyboard as a player of its own */
++
 +/* Set by a port while its own menu has the controller (xbox_InputSetBlocked):
 + * the guest pad reads idle, still connected. */
 +volatile long g_xbox_input_blocked;
@@ -33675,11 +33779,10 @@ index bd00f3f..d5ee9f9 100644
 +{
 +    g_xbox_input_blocked = blocked ? 1 : 0;
 +}
-+
+ 
  /*
   * The Xbox report is 20 bytes and fixed:
-  *
-@@ -490,6 +499,40 @@ static void pad_live_poll(unsigned long t)
+@@ -490,6 +500,40 @@ static void pad_live_poll(unsigned long t)
                           && pending[2] == '-' ? pending[1] - '1' : 0;
                  unsigned long at = t > next_free[pd] ? t : next_free[pd];
                  pending[npending] = 0;
@@ -33720,16 +33823,26 @@ index bd00f3f..d5ee9f9 100644
                  snprintf(line, sizeof line, "%lu:%s", at, pending);
                  if (s_script_len >= PAD_SCRIPT_MAX - 1)
                      pad_script_compact(t);
-@@ -556,6 +599,16 @@ static void pad_script_apply(int pad, uint8_t *out)
+@@ -556,6 +600,26 @@ static void pad_script_apply(int pad, uint8_t *out)
      }
  }
  
++/* Pad n's state: the keyboard's when it is a player of its own
++ * (xbox_InputSetKeyboardPlayer), else the host controller's behind it. */
++static DWORD pad_state(int pad, XBOX_INPUT_STATE *state)
++{
++    int host = xbox_InputHostPad(pad);
++    if (host < 0)
++        return xbox_InputKeyboardPoll(state) ? 0 : ERROR_DEVICE_NOT_CONNECTED;
++    return xbox_InputGetState((DWORD)host, state);
++}
++
 +int usb_gamepad_host_pads(void)
 +{
 +    XBOX_INPUT_STATE state;
 +    int i, n = 1;
 +    for (i = 0; i < USB_GAMEPAD_MAX; i++)
-+        if (xbox_InputGetState((DWORD)i, &state) == 0)
++        if (pad_state(i, &state) == 0)
 +            n = i + 1;
 +    return n;
 +}
@@ -33737,7 +33850,15 @@ index bd00f3f..d5ee9f9 100644
  int usb_gamepad_report(int pad, uint8_t *out, int max)
  {
      XBOX_INPUT_STATE state;
-@@ -615,6 +668,10 @@ int usb_gamepad_report(int pad, uint8_t *out, int max)
+@@ -608,13 +672,17 @@ int usb_gamepad_report(int pad, uint8_t *out, int max)
+     /* The synthetic press and the host pad drive pad n from host pad n. */
+     if (pad != 0)
+         synth = 0;
+-    if (xbox_InputGetState((DWORD)pad, &state) != 0) {
++    if (pad_state(pad, &state) != 0) {
+         out[2] = synth;
+         pad_script_apply(pad, out);
+         return 20;
      }
  
      g = &state.Gamepad;

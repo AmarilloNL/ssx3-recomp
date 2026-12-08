@@ -39,7 +39,7 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🚀 **Smooth on fast screens** | Frame interpolation (beta) for 100 Hz and faster screens: a frame drawn between each two the game makes (F1 > Display). |
 | 🖥️ **Sharper picture** | Render at 1x to 4x the original 640 x 480, with FXAA, SMAA or MSAA and up to 16x texture filtering. |
 | 📐 **16:9 widescreen** | The game's own widescreen mode. Menus are stretched, as on a widescreen TV; movies stay 4:3. |
-| 🎮 **Controllers and keyboard** | Controllers with vibration, and the keyboard (its layout is in the settings menu). Two-player split screen with two controllers. Button layouts in F1 > Controls: Xbox, PS2 and Custom, each one yours to change. The game's own Default or Pro layout per player is kept between starts. |
+| 🎮 **Controllers and keyboard** | Controllers with vibration, and the keyboard (its layout is in the settings menu). Two-player split screen with two controllers, or one controller and the keyboard (F1 > Controls > Keyboard: player 2). Button layouts in F1 > Controls: Xbox, PS2 and Custom, each one yours to change. The game's own Default or Pro layout per player is kept between starts. |
 | 🖼️ **HD texture packs** | Put a pack in `userdata\textures` and the game draws its pictures instead of its own, PCSX2 packs of the PS2 release included. F1 can save the game's textures for making one. |
 | 🧪 **Cheats** | F1 > Cheats: unlimited boost, max uber and super uber, max stats, all gear, infinite money, unlock all, no knockdowns, head start, fast recovery and Super AI. |
 | 🔊 **Sound** | The game's 5.1 mix, down to stereo on both speakers. |

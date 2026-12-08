@@ -448,9 +448,9 @@ void DrawKeys(ImDrawList *dl, float x0, float x1, float y, float s) {
 
 // ---- F1 > Controls: a profile (Xbox, PS2, Custom) and its buttons, one box an action --------------
 //
-// The page's controls in order: the three profiles, Reset, Vibration, then the actions (SSX3_ACT_*) in
-// three cards. A box takes the buttons pressed next (several held together: any of them does it).
-constexpr int kCtlProfiles = 0, kCtlReset = 3, kCtlVibration = 4, kCtlActions = 5,
+// The page's controls in order: the three profiles, Reset, Vibration, Keyboard, then the actions (SSX3_ACT_*)
+// in three cards. A box takes the buttons pressed next (several held together: any of them does it).
+constexpr int kCtlProfiles = 0, kCtlReset = 3, kCtlVibration = 4, kCtlKeyboard = 5, kCtlActions = 6,
               kCtlCount = kCtlActions + SSX3_ACT_COUNT;
 int g_cfocus = kCtlActions;
 int g_listen = -1;          // the action whose box waits for buttons, or -1
@@ -463,6 +463,8 @@ const char *kCtlHelp[] = {
     "empty, yours to fill. All three can be changed.",
     "Puts this profile's buttons back as they came. Custom: empty again.",
     "The controller rumbles when the game asks for it.",
+    "Player 1: the keyboard and controller 1 both play player 1. Player 2: the keyboard is player 2 (two "
+    "players with one controller); player 1 then needs a controller.",
 };
 
 // The buttons of bits, as the pad shows them: coloured round face buttons, slate shoulder tags.
@@ -611,9 +613,12 @@ const char *DrawControls(ImDrawList *dl, float x0, float x1, float y0, float h, 
         for (int p = 0; p < SSX3_PROFILE_COUNT; ++p)
             x = pill(kCtlProfiles + p, x, ssx3_profile_names[p], st.controls_profile == p) + 10.0f * s;
         const char *vib = st.vibration ? "Vibration: on" : "Vibration: off";
+        const char *kb = st.keyboard_player ? "Keyboard: player 2" : "Keyboard: player 1";
         const float vw = Measure(g_font, size, vib).x + 40.0f * s, rw = Measure(g_font, size, "Reset").x + 40.0f * s;
+        const float kw = Measure(g_font, size, kb).x + 40.0f * s;
         pill(kCtlVibration, x1 - vw, vib, false);
-        pill(kCtlReset, x1 - vw - 10.0f * s - rw, "Reset", false);
+        pill(kCtlKeyboard, x1 - vw - 10.0f * s - kw, kb, false);
+        pill(kCtlReset, x1 - vw - kw - 20.0f * s - rw, "Reset", false);
     }
 
     // Three cards: Riding, Grabs, Punch.
@@ -664,6 +669,9 @@ const char *DrawControls(ImDrawList *dl, float x0, float x1, float y0, float h, 
                 if (memcmp(def, binds, sizeof def)) { memcpy(binds, def, sizeof def); Changed(); }
             } else if (i == kCtlVibration) {
                 st.vibration = !st.vibration;
+                Changed();
+            } else if (i == kCtlKeyboard) {
+                st.keyboard_player = !st.keyboard_player;
                 Changed();
             } else {
                 Listen(i - kCtlActions);

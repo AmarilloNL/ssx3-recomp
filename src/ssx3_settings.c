@@ -10,6 +10,7 @@
 #include "apu_xaudio2.h"
 
 void xbox_InputSetRumble(int on);   /* toolkit usb/ohci.c */
+void xbox_InputSetKeyboardPlayer(int pad);   /* toolkit input/keyboard.c */
 void ssx3_hdtex_apply(void);        /* ssx3_hdtex.cpp */
 
 Ssx3Settings g_ssx3_settings;
@@ -43,6 +44,7 @@ static const struct {
     { "controls_profile", &g_ssx3_settings.controls_profile, 0, SSX3_PROFILE_COUNT - 1 },
     { "volume",       &g_ssx3_settings.volume,       0, 100 },
     { "vibration",    &g_ssx3_settings.vibration,    0, 1 },
+    { "keyboard_player", &g_ssx3_settings.keyboard_player, 0, 1 },
     { "game_controller_1p", &g_ssx3_settings.game_layout[0], 0, 1 },
     { "game_controller_2p", &g_ssx3_settings.game_layout[1], 0, 1 },
     { "game_options", &g_ssx3_settings.game_options, -1, 0x7FFFFFFF },
@@ -180,6 +182,7 @@ void ssx3_settings_apply(int at_startup)
     nv2a_vk_set_present_pace(60);     /* the game's frame clock: 60 a second, in whole ms */
     xa2_set_volume((float)s->volume / 100.0f);
     xbox_InputSetRumble(s->vibration);
+    xbox_InputSetKeyboardPlayer(s->keyboard_player ? 1 : -1);
     ssx3_hdtex_apply();
     if (at_startup) {
         if (!getenv("RECOMP_VSYNC") && !s->vsync)
