@@ -57,19 +57,22 @@ static const struct {
 
 const char *const ssx3_profile_names[SSX3_PROFILE_COUNT] = { "Xbox", "PS2", "Custom" };
 const char *const ssx3_action_names[SSX3_ACT_COUNT] = { "Jump", "Boost", "Handplant", "Tweak", "Method", "Mute",
-                                                         "Stalefish", "Indy", "Punch left", "Punch right" };
+                                                         "Stalefish", "Indy", "Punch left", "Punch right",
+                                                         "Recover" };
 static const char *const kProfileKeys[SSX3_PROFILE_COUNT] = { "xbox", "ps2", "custom" };
 static const char *const kActionKeys[SSX3_ACT_COUNT] = { "jump", "boost", "handplant", "tweak", "method", "mute",
-                                                         "stalefish", "indy", "punch_left", "punch_right" };
+                                                         "stalefish", "indy", "punch_left", "punch_right",
+                                                         "recover" };
 
 void ssx3_controls_preset(int profile, int out[SSX3_ACT_COUNT])
 {
     /* Xbox: the game's own input.map. PS2: grabs on the shoulders, the pairs that make ubers (method + mute,
-     * stalefish + indy) on one side each (L1 + L2, R1 + R2); handplant Circle, tweak Square. */
+     * stalefish + indy) on one side each (L1 + L2, R1 + R2); handplant Circle, tweak Square. Recover: none,
+     * so boost's buttons (as the game has it). */
     static const int xbox[SSX3_ACT_COUNT] = { SSX3_BTN_A, SSX3_BTN_X, SSX3_BTN_LB | SSX3_BTN_RB, SSX3_BTN_LT,
-                                              SSX3_BTN_X, SSX3_BTN_Y, SSX3_BTN_RT, SSX3_BTN_B, SSX3_BTN_LT, SSX3_BTN_RT };
+                                              SSX3_BTN_X, SSX3_BTN_Y, SSX3_BTN_RT, SSX3_BTN_B, SSX3_BTN_LT, SSX3_BTN_RT, 0 };
     static const int ps2[SSX3_ACT_COUNT] = { SSX3_BTN_A, SSX3_BTN_X, SSX3_BTN_B, SSX3_BTN_X, SSX3_BTN_LB, SSX3_BTN_LT,
-                                             SSX3_BTN_RB, SSX3_BTN_RT, SSX3_BTN_LT, SSX3_BTN_RT };
+                                             SSX3_BTN_RB, SSX3_BTN_RT, SSX3_BTN_LT, SSX3_BTN_RT, 0 };
     int i;
     for (i = 0; i < SSX3_ACT_COUNT; i++)
         out[i] = profile == SSX3_PROFILE_XBOX ? xbox[i] : profile == SSX3_PROFILE_PS2 ? ps2[i] : 0;

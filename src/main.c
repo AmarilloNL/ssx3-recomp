@@ -418,7 +418,7 @@ static const BindRule kBindRules[BIND_RULES] = {
     { "JumpHeld", { "A" }, { SSX3_ACT_JUMP } },
     { "BoostPressed", { "X" }, { SSX3_ACT_BOOST } },
     { "BoostHeld", { "X" }, { SSX3_ACT_BOOST } },
-    { "WipeoutRecover", { "X" }, { SSX3_ACT_BOOST } },
+    { "WipeoutRecover", { "X" }, { SSX3_ACT_RECOVER } },
     { "Tweak", { "ShoulderL1" }, { SSX3_ACT_TWEAK } },
     { "AttackLeft", { "ShoulderL1" }, { SSX3_ACT_PUNCH_L } },
     { "AttackRight", { "ShoulderR1" }, { SSX3_ACT_PUNCH_R } },
@@ -433,7 +433,7 @@ static const BindRule kBindRulesPro[BIND_RULES] = {
     { "JumpHeld", { "ShoulderR1" }, { SSX3_ACT_JUMP } },
     { "BoostPressed", { "ShoulderL1" }, { SSX3_ACT_BOOST } },
     { "BoostHeld", { "ShoulderL1" }, { SSX3_ACT_BOOST } },
-    { "WipeoutRecover", { "ShoulderL1" }, { SSX3_ACT_BOOST } },
+    { "WipeoutRecover", { "ShoulderL1" }, { SSX3_ACT_RECOVER } },
     { "Tweak", { "ShoulderL1" }, { SSX3_ACT_TWEAK } },
     { "AttackLeft", { "X" }, { SSX3_ACT_PUNCH_L } },
     { "AttackRight", { "Y" }, { SSX3_ACT_PUNCH_R } },
@@ -534,7 +534,10 @@ static void bind_line(const int *binds, int ps2, int pro, const char *line, size
                         memcpy(suffix, line + j, q - j), suffix[q - j] = 0;
                     j = q;
                 }
-                o += bind_expr(act == ACT_METHOD_GRIND ? grind : binds[act], suffix, out + o, cap - o);
+                int bits = act == ACT_METHOD_GRIND ? grind : binds[act];
+                if (act == SSX3_ACT_RECOVER && !bits)                 /* none: boost's (#5) */
+                    bits = binds[SSX3_ACT_BOOST];
+                o += bind_expr(bits, suffix, out + o, cap - o);
             } else {
                 memcpy(out + o, line + i, j - i);
                 o += j - i;

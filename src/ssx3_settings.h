@@ -27,7 +27,8 @@ typedef struct {
     int dump_textures;  /* 1: every texture the game uses saved to <saves>\textures-dump */
     int controls_ps2;   /* 1.0/1.1's PS2 grab buttons: read once as the PS2 profile (ssx3_settings_load) */
     int controls_profile;   /* SSX3_PROFILE_*: the button layout played with (restart) */
-    int binds[3][10];   /* each profile's SSX3_ACT_* -> SSX3_BTN_* bits (any of them does it; 0: none) */
+    int binds[3][11];   /* each profile's SSX3_ACT_* -> SSX3_BTN_* bits (any of them does it; 0: none,
+                         * recover: boost's) */
     int volume;         /* 0..100 */
     int vibration;      /* 1: controller rumble on */
     int keyboard_player;    /* 0: the keyboard plays along with controller 1; 1: it is player 2 */
@@ -41,7 +42,7 @@ typedef struct {
 /* F1 > Controls: three layouts of the game's button actions, each the player's to change. */
 enum { SSX3_PROFILE_XBOX, SSX3_PROFILE_PS2, SSX3_PROFILE_CUSTOM, SSX3_PROFILE_COUNT };
 enum { SSX3_ACT_JUMP, SSX3_ACT_BOOST, SSX3_ACT_HANDPLANT, SSX3_ACT_TWEAK, SSX3_ACT_METHOD, SSX3_ACT_MUTE,
-       SSX3_ACT_STALEFISH, SSX3_ACT_INDY, SSX3_ACT_PUNCH_L, SSX3_ACT_PUNCH_R, SSX3_ACT_COUNT };
+       SSX3_ACT_STALEFISH, SSX3_ACT_INDY, SSX3_ACT_PUNCH_L, SSX3_ACT_PUNCH_R, SSX3_ACT_RECOVER, SSX3_ACT_COUNT };
 enum { SSX3_BTN_A = 1, SSX3_BTN_B = 2, SSX3_BTN_X = 4, SSX3_BTN_Y = 8, SSX3_BTN_LB = 16, SSX3_BTN_RB = 32,
        SSX3_BTN_LT = 64, SSX3_BTN_RT = 128, SSX3_BTN_ALL = 255 };
 extern const char *const ssx3_profile_names[SSX3_PROFILE_COUNT];   /* "Xbox", "PS2", "Custom" */

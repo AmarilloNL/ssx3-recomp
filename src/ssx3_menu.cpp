@@ -625,7 +625,7 @@ const char *DrawControls(ImDrawList *dl, float x0, float x1, float y0, float h, 
     struct Card { const char *title; int first, count; float w; };
     const Card cards[3] = {{"Riding", SSX3_ACT_JUMP, 4, 0.37f},
                            {"Grabs", SSX3_ACT_METHOD, 4, 0.37f},
-                           {"Punch", SSX3_ACT_PUNCH_L, 2, 0.26f}};
+                           {"Punch, recover", SSX3_ACT_PUNCH_L, 3, 0.26f}};
     const float gap = 16.0f * s, cy0 = y0 + ph + 18.0f * s, cy1 = y0 + h, cw_all = x1 - x0 - 2.0f * gap;
     const float rh = (cy1 - cy0 - 44.0f * s) / 4.0f, bh = std::min(rh - 12.0f * s, 40.0f * s);
     float cx = x0;
@@ -637,10 +637,10 @@ const char *DrawControls(ImDrawList *dl, float x0, float x1, float y0, float h, 
             const int act = c.first + k, i = kCtlActions + act;
             const float ry = cy0 + 40.0f * s + k * rh;
             const char *label = ssx3_action_names[act];
-            if (c.first == SSX3_ACT_PUNCH_L) label = k ? "Right" : "Left";
+            if (act == SSX3_ACT_PUNCH_L || act == SSX3_ACT_PUNCH_R) label = k ? "Right" : "Left";
             const ImVec2 ls = Measure(g_font, size, label);
             Text(dl, g_font, size, ImVec2(cx + 18.0f * s, ry + (rh - ls.y) * 0.5f), kInk, label);
-            const float bx0 = cx + cw * (c.count == 2 ? 0.40f : 0.46f), bx1 = cx + cw - 14.0f * s;
+            const float bx0 = cx + cw * (c.first == SSX3_ACT_PUNCH_L ? 0.40f : 0.46f), bx1 = cx + cw - 14.0f * s;
             const ImVec2 a(bx0, ry + (rh - bh) * 0.5f), b(bx1, ry + (rh + bh) * 0.5f);
             box(i, a, b);
             const bool waiting = g_listen == act, on = g_cfocus == i;
@@ -651,8 +651,10 @@ const char *DrawControls(ImDrawList *dl, float x0, float x1, float y0, float h, 
                 const ImVec2 ts = Measure(g_font, size, t);
                 Text(dl, g_font, size, ImVec2((a.x + b.x - ts.x) * 0.5f, a.y + (bh - ts.y) * 0.5f), ImVec4(1, 1, 1, pulse), t);
             } else {
-                const float gh = bh - 10.0f * s, w = DrawBits(dl, binds[act], ImVec2(0, 0), gh, s, on, false);
-                DrawBits(dl, binds[act], ImVec2((a.x + b.x - w) * 0.5f, a.y + 5.0f * s), gh, s, on);
+                // Recover without buttons of its own is on boost's: shown so.
+                const int bits = act == SSX3_ACT_RECOVER && !binds[act] ? binds[SSX3_ACT_BOOST] : binds[act];
+                const float gh = bh - 10.0f * s, w = DrawBits(dl, bits, ImVec2(0, 0), gh, s, on, false);
+                DrawBits(dl, bits, ImVec2((a.x + b.x - w) * 0.5f, a.y + 5.0f * s), gh, s, on);
             }
         }
         cx += cw + gap;
@@ -702,7 +704,9 @@ const char *DrawControls(ImDrawList *dl, float x0, float x1, float y0, float h, 
         const int act = g_cfocus - kCtlActions;
         snprintf(help, sizeof help, "%s: press A or click, then the new button. Right click clears it.%s",
                  ssx3_action_names[act],
-                 act >= SSX3_ACT_METHOD && act <= SSX3_ACT_INDY ? " Two grabs together make combos and ubers." : "");
+                 act >= SSX3_ACT_METHOD && act <= SSX3_ACT_INDY ? " Two grabs together make combos and ubers."
+                 : act == SSX3_ACT_RECOVER ? " Recover gets you up after a fall; cleared, it is Boost's button."
+                                           : "");
     } else {
         snprintf(help, sizeof help, "%s", kCtlHelp[g_cfocus < kCtlReset ? 0 : g_cfocus - kCtlReset + 1]);
     }
