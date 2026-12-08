@@ -146,8 +146,8 @@ It needs SDL3, so a recent distribution: Arch and its relatives, Fedora 41, Ubun
 ### 📦 Linux, offline (AppImage)
 
 To keep a copy that works without the internet, now and later: download
-**`ssx3-builder-x86_64.AppImage`** (about 500 MB) from the [latest release](https://github.com/AmarilloNL/ssx3-recomp/releases/latest),
-make it executable and run it:
+**`ssx3-builder-x86_64.AppImage`** (about 355 MB) from the [latest release](https://github.com/AmarilloNL/ssx3-recomp/releases/latest),
+make it executable and run it (or double-click it: it opens a terminal window of its own):
 
 ```bash
 chmod +x ssx3-builder-x86_64.AppImage
@@ -156,11 +156,16 @@ chmod +x ssx3-builder-x86_64.AppImage
 
 It asks for your SSX 3 disc image and builds the game from it with everything it needs inside the
 AppImage: no downloads, no package manager, no password (**10 to 30 minutes**, about 10 GB free space
-while it builds). The result is **`SSX3.AppImage`** next to the builder (`--out` puts it elsewhere):
+in `~/.cache` while it builds). The result is **`SSX3.AppImage`** (about 2 GB) next to the builder, or
+in your home folder if the builder's folder is read-only; `--out <folder>` puts it elsewhere. That's
 your game in one file. Keep both files; run `SSX3.AppImage` on any Linux PC or Steam Deck with
 glibc 2.38 or newer (Ubuntu 24.04, Fedora 39, Debian 13, SteamOS 3.5 and newer). Your saves are in
 `~/.local/share/ssx3`, the game's settings and logs in `~/.local/share/ssx3/appimage`.
 On a Steam Deck, add `SSX3.AppImage` to Steam as a non-Steam game.
+
+On a system without FUSE (an AppImage then won't start), unpack it and run it from there:
+`./ssx3-builder-x86_64.AppImage --appimage-extract`, then `squashfs-root/AppRun`.
+`--help` lists the builder's options. Each release has its own builder, which builds that version.
 
 ### 🎮 Steam Deck
 
@@ -173,6 +178,9 @@ in Game Mode. **View + Menu** opens the settings (F1).
 
 Open `ssx3-recomp.exe` (or the `SSX 3` shortcut) and click **Check for updates**. It downloads the
 newest version and rebuilds the game, which takes a few minutes. Your saves and settings stay.
+
+On Linux, run `ssx3-linux-installer.sh` again. With the AppImage, download the new release's
+`ssx3-builder-x86_64.AppImage` and run it: it makes a new `SSX3.AppImage`, and your saves and settings stay.
 
 ## ⚙️ Settings (F1)
 
@@ -232,7 +240,9 @@ Both stay in the install folder: saves in `source\dist\SSX3\userdata`, settings 
 
 On Linux: delete `~/SSX3-PC` and `~/.local/share/applications/ssx3-recomp.desktop` (and
 `~/.local/share/ssx3` with your saves, if you want them gone too). On a Steam Deck, also the build
-container: `podman rmi $(podman images -q ssx3-build)`.
+container: `podman rmi $(podman images -q ssx3-build)`. With the AppImage: delete `SSX3.AppImage`, the
+builder, `~/.local/share/ssx3/appimage` (the game's settings and logs) and `~/.cache/ssx3-builder` if a
+build folder was kept.
 
 ## ⚠️ Known limits
 
