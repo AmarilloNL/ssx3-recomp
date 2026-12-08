@@ -8,7 +8,9 @@
 set -u
 here=${APPDIR:-$(dirname "$(readlink -f "$0")")}
 W=${XDG_DATA_HOME:-$HOME/.local/share}/ssx3/appimage
-mkdir -p "$W" || exit 1
+# (its real path: the running game's /proc/<pid>/exe, which the wait below looks for, is the real one
+# when the folder is reached through a symlink)
+mkdir -p "$W" && W=$(cd "$W" && pwd -P) || exit 1
 for f in "$here"/ssx3 "$here"/lib*.so* "$here"/LICENSE "$here"/NOTICE; do
   [ -e "$f" ] || continue
   # (replaced, not overwritten: a copy of the game that still runs keeps its own file)

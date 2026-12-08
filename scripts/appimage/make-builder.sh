@@ -21,7 +21,11 @@ proot_url=https://github.com/proot-me/proot/releases/download/v5.5.0/proot
 proot_sha=db185300a9daabbce86aca7632d8c7fdc4249f6f153171954013b70c5f491ec0
 bwrap_url=https://github.com/containers/bubblewrap/releases/download/v0.13.1/bubblewrap-0.13.1.tar.xz
 bwrap_sha=0e85c8702248b8dd64144f594147553650cdd0e4c951690345faace79c217c4d
-alpine=docker.io/library/alpine:3.22          # builds the static bubblewrap
+runtime_license_url=https://raw.githubusercontent.com/AppImage/type2-runtime/20251108/LICENSE
+runtime_license_sha=adff4591d3cf1f13bd304cf65c6ed766a9722012c576358effed445cab4abbc4
+alpine=docker.io/library/alpine:3.22          # builds the static bubblewrap (musl 1.2.5, libcap 2.78 in it)
+musl_copyright_url=https://sources.debian.org/data/main/m/musl/1.2.5-3/COPYRIGHT   # (upstream's file)
+musl_copyright_sha=f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af
 sdl3_src=https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -50,6 +54,8 @@ step "Downloads (pinned)"
 runtime=$(fetch "$runtime_url" "$runtime_sha")
 proot=$(fetch "$proot_url" "$proot_sha")
 bwrap_tar=$(fetch "$bwrap_url" "$bwrap_sha")
+runtime_license=$(fetch "$runtime_license_url" "$runtime_license_sha")
+musl_copyright=$(fetch "$musl_copyright_url" "$musl_copyright_sha")
 
 step "The build environment (Ubuntu 24.04, as build-ssx3-linux.sh's container)"
 base_text=$(git -C "$root" show "$ref:scripts/build-ssx3-linux.sh" | sed -n "/^container_image='/,/'\$/p" | sed "1s/^container_image='//; \$s/'\$//")
@@ -68,12 +74,12 @@ app=$work/AppDir
 mkdir -p "$app/rootfs" "$app/source" "$app/deps" "$app/bin" "$app/licenses"
 
 step "Static bubblewrap (from its release source)"
-podman run --rm -v "$bwrap_tar:/src.tar.xz:ro" -v "$app/bin:/out" "$alpine" sh -euc '
+podman run --rm -v "$bwrap_tar:/src.tar.xz:ro" -v "$app/bin:/out" -v "$app/licenses:/lic" "$alpine" sh -euc '
   apk add -q build-base meson ninja-build pkgconf libcap-dev libcap-static linux-headers xz >/dev/null
   mkdir /b && tar -xJf /src.tar.xz -C /b --strip-components=1 && cd /b
   LDFLAGS=-static meson setup -Dprefer_static=true --default-library=static -Dselinux=disabled -Dman=disabled \
     -Dtests=false -Dbash_completion=disabled -Dzsh_completion=disabled build >/dev/null
-  ninja -C build >/dev/null && strip build/bwrap && cp build/bwrap /out/bwrap'
+  ninja -C build >/dev/null && strip build/bwrap && cp build/bwrap /out/bwrap && cp COPYING /lic/bubblewrap-COPYING'
 file "$app/bin/bwrap" | grep -q "statically linked" || { echo "bubblewrap is not static" >&2; exit 1; }
 cp "$proot" "$app/bin/proot"
 chmod +x "$app/bin/proot" "$app/bin/bwrap"
@@ -82,8 +88,10 @@ step "The build environment's files"
 c=$(podman create "$tag")
 podman export "$c" | tar -x -C "$app/rootfs" --exclude='dev/*'
 podman rm -f "$c" >/dev/null
-rm -rf "$app/rootfs"/var/cache/apt/* "$app/rootfs"/var/lib/apt/lists/* "$app/rootfs"/usr/share/doc/* \
-  "$app/rootfs"/usr/share/man/* "$app/rootfs"/usr/share/info/*
+rm -rf "$app/rootfs"/var/cache/apt/* "$app/rootfs"/var/lib/apt/lists/* "$app/rootfs"/usr/share/man/* \
+  "$app/rootfs"/usr/share/info/*
+# (the packages' documentation goes, their copyright files stay: they are the licences)
+find "$app/rootfs/usr/share/doc" -type f ! -name copyright -delete
 
 step "The source ($ref) and the build package"
 git -C "$root" archive "$ref" | tar -x -C "$app/source"
@@ -100,10 +108,15 @@ printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=SSX 3 builder' \
   'Categories=Game;' 'Terminal=true' > "$app/ssx3-builder.desktop"
 cp "$app/source/LICENSE" "$app/licenses/ssx3-recomp-LICENSE"
 cp "$app/source/NOTICE" "$app/licenses/ssx3-recomp-NOTICE"
+cp "$app/rootfs/usr/share/common-licenses/GPL-2" "$app/licenses/proot-COPYING"
+cp "$app/rootfs/usr/share/doc/libcap2/copyright" "$app/licenses/libcap-License"
+cp "$musl_copyright" "$app/licenses/musl-COPYRIGHT"
+cp "$runtime_license" "$app/licenses/type2-runtime-LICENSE"
 
 step "SOURCES.txt"
 {
-  echo "Where the source of everything bundled in this builder ($version) is."
+  echo "Where the source of everything bundled in this builder ($version) is. The licence texts are in"
+  echo "licenses/ and, for the Ubuntu packages, in rootfs/usr/share/doc/<package>/copyright."
   echo
   echo "The build environment: Ubuntu 24.04 packages (made $(date -u +%Y-%m-%d)). Each package's source, by"
   echo "name and version, is in the Ubuntu archive and kept for good at https://snapshot.ubuntu.com/"
@@ -111,8 +124,12 @@ step "SOURCES.txt"
   echo "SDL3 3.4.20 (in /opt/sdl3), built from $sdl3_src"
   echo "capstone 5.0.7 (Python), https://pypi.org/project/capstone/5.0.7/#files"
   echo "proot v5.5.0 (bin/proot, GPL-2.0), $proot_url ; source https://github.com/proot-me/proot/archive/refs/tags/v5.5.0.tar.gz"
-  echo "bubblewrap 0.13.1 (bin/bwrap, LGPL-2.0+), built static against musl/libcap in $alpine from $bwrap_url"
+  echo "bubblewrap 0.13.1 (bin/bwrap, LGPL-2.0+), built static in $alpine from $bwrap_url ; statically linked:"
+  echo "  musl 1.2.5 (MIT, https://musl.libc.org/releases/musl-1.2.5.tar.gz), libcap 2.78 (BSD-3-Clause,"
+  echo "  https://git.kernel.org/pub/scm/libs/libcap/libcap.git/snapshot/libcap-2.78.tar.gz)"
   echo "AppImage type-2 runtime 20251108 (MIT), $runtime_url ; source https://github.com/AppImage/type2-runtime/tree/20251108"
+  echo "  statically linked in it: libfuse3 (LGPL-2.1, https://github.com/libfuse/libfuse) and squashfuse"
+  echo "  (BSD-2-Clause, https://github.com/vasi/squashfuse), as that release's build lists them"
   echo "The SSX 3 port itself: source/ (MIT), https://github.com/AmarilloNL/ssx3-recomp/tree/$version"
   echo
   echo "Ubuntu packages (package version source-package source-version):"

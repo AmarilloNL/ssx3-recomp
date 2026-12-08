@@ -4,8 +4,9 @@
 # build; it works on its own too. Needs mksquashfs and ldd.
 #
 # Usage: make-game.sh <dist folder> <AppImage runtime file> <output file>
-# The output is written to a temporary name next to it first: an existing file is replaced only by a
-# complete one.
+# It is put together next to the dist folder (the build folder, which has the room: the game's files are
+# linked, not copied) and written as <output>.part first: an existing file is replaced only by a complete
+# one, and a run stopped half-way leaves nothing hidden in the output folder.
 set -euo pipefail
 [ $# = 3 ] || { echo "Usage: $0 <dist folder> <AppImage runtime> <output file>" >&2; exit 2; }
 dist=$(realpath "$1") runtime=$(realpath "$2") out=$(realpath -m "$3")
@@ -13,14 +14,14 @@ here=$(cd "$(dirname "$0")" && pwd)
 [ -x "$dist/ssx3" ] && [ -f "$dist/game/default.xbe" ] || { echo "No built game in $dist" >&2; exit 2; }
 [ -s "$runtime" ] || { echo "No AppImage runtime: $runtime" >&2; exit 2; }
 
-tmp=$(mktemp -d "$(dirname "$out")/.SSX3.AppImage.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+tmp=$(mktemp -d "$(dirname "$dist")/.SSX3.AppImage.XXXXXX")
+trap 'rm -rf "$tmp" "$out.part"' EXIT
 app=$tmp/AppDir
 mkdir "$app"
 cp "$here/game-AppRun" "$app/AppRun"
 chmod +x "$app/AppRun"
 cp "$dist/ssx3" "$app/"
-cp -r "$dist/game" "$app/game"
+cp -al "$dist/game" "$app/game" 2>/dev/null || cp -r "$dist/game" "$app/game"
 for f in "$dist"/lib*.so* "$dist/LICENSE" "$dist/NOTICE" "$dist/ssx3.png"; do [ -e "$f" ] && cp -L "$f" "$app/"; done
 [ -d "$dist/licenses" ] && cp -r "$dist/licenses" "$app/"
 ln -s ssx3.png "$app/.DirIcon"
@@ -37,7 +38,7 @@ ldd "$app/ssx3" | awk '$2 == "=>" && $3 ~ /^\// {print $1, $3}' | while read -r 
 done
 
 mksquashfs "$app" "$tmp/image" -comp zstd -root-owned -noappend -quiet
-cat "$runtime" "$tmp/image" > "$tmp/SSX3.AppImage"
-chmod +x "$tmp/SSX3.AppImage"
-mv -f "$tmp/SSX3.AppImage" "$out"
+cat "$runtime" "$tmp/image" > "$out.part"
+chmod +x "$out.part"
+mv -f "$out.part" "$out"
 echo "Made $out ($(du -h "$out" | cut -f1))"
