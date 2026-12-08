@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# SSX 3 PC port - offline builder AppImage (made by make-builder.sh): the start script.
+#
+# Builds the game from YOUR OWN original Xbox SSX 3 disc image into one file, SSX3.AppImage, without
+# the internet: everything the build needs is in this AppImage (an Ubuntu 24.04 build environment, the
+# port's source and its build package), run in a sandbox (bubblewrap, or proot where that isn't allowed).
+# Nothing from the game is in it.
+#
+# Usage: ssx3-builder-x86_64.AppImage [--iso PATH] [--out FOLDER] [--keep-work] [--sandbox auto|bwrap|proot]
+#   --iso: your SSX 3 disc image (.iso) or the extracted disc's folder (asked for when left out).
+#   --out: where SSX3.AppImage goes (default: next to this builder, or your home folder if that's read-only).
+#   --keep-work: keep the build folder (~/.cache/ssx3-builder) afterwards; a new build then goes faster.
+#   --sandbox: which sandbox to use (default: the first that works).
+# Exit codes, as the build script's: 10-12 the disc, 30-32 the build tools, 50 the build, and 60 this
+# system can't run it (glibc older than 2.38, not enough space, no sandbox works, output folder).
+set -u
+APPDIR=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+version=$(cat "$APPDIR/source/VERSION" 2>/dev/null || echo dev)
+
+say() { printf '%s\n' "$*"; }
+fail() { printf '\n\033[31mERROR: %s\033[0m\n' "$1"; hold; exit "${2:-60}"; }
+# A window of its own when started without one (from the file manager): the build takes a while.
+# (SSX3_BUILDER_WINDOW=no: never, for scripts that run this.)
+hold() { [ "${SSX3_BUILDER_WINDOW:-}" = 1 ] && { echo; read -r -p "Press Enter to close this window. " _; }; }
+if [ ! -t 1 ] && [ -z "${SSX3_BUILDER_WINDOW:-}" ] && [ -n "${APPIMAGE:-}" ]; then
+  export SSX3_BUILDER_WINDOW=1
+  for t in konsole gnome-terminal xfce4-terminal xterm; do
+    command -v "$t" >/dev/null || continue
+    case $t in gnome-terminal) exec "$t" -- "$APPIMAGE" "$@" ;; *) exec "$t" -e "$APPIMAGE" "$@" ;; esac
+  done
+  unset SSX3_BUILDER_WINDOW
+fi
+
+iso= out= keep= sandbox=auto
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --iso) iso=${2:-}; shift 2 ;;
+    --out) out=${2:-}; shift 2 ;;
+    --keep-work) keep=1; shift ;;
+    --sandbox) sandbox=${2:-}; shift 2 ;;
+    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) fail "Unknown option: $1 (see --help)" 60 ;;
+  esac
+done
+
+say ""
+say "  SSX 3 - native PC port, offline builder ($version)"
+say "  ---------------------------------------------------"
+say "  You need your OWN legally obtained original Xbox copy of SSX 3 (Europe or USA), dumped to an ISO."
+say "  This builds the game from it into one file, SSX3.AppImage. No internet needed."
+say "  It needs about 10 GB of free space and 10-30 minutes."
+say ""
+
+# The game this makes needs glibc 2.38 or newer (as the Ubuntu 24.04 it's built in): stop before a long
+# build that would make a game this system can't start.
+glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')
+if [ -z "$glibc" ] || [ "$(printf '%s\n2.38\n' "$glibc" | sort -V | head -1)" != 2.38 ]; then
+  fail "This system's C library (glibc ${glibc:-unknown}) is older than 2.38, which the game needs. A newer Linux (Ubuntu 24.04, Fedora 39, Debian 13, SteamOS 3.5 or newer) can build and run it." 60
+fi
+
+# Where SSX3.AppImage goes
+if [ -n "$out" ]; then
+  out=$(realpath -m "$out")
+  [ -d "$out" ] && [ -w "$out" ] || fail "Can't write to the output folder: $out" 60
+elif [ -n "${APPIMAGE:-}" ] && [ -w "$(dirname "$APPIMAGE")" ]; then
+  out=$(dirname "$(realpath "$APPIMAGE")")
+else
+  out=$HOME
+fi
+say "  SSX3.AppImage goes in: $out"
+
+# The disc
+if [ -z "$iso" ]; then
+  if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && command -v kdialog >/dev/null; then
+    iso=$(kdialog --title 'Select your own SSX 3 (original Xbox) disc image' --getopenfilename "$HOME" '*.iso|Xbox disc image' 2>/dev/null)
+  elif [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && command -v zenity >/dev/null; then
+    iso=$(zenity --file-selection --title='Select your own SSX 3 (original Xbox) disc image' --file-filter='Xbox disc image | *.iso' 2>/dev/null)
+  elif [ -t 0 ]; then
+    read -r -e -p "  Your SSX 3 disc image (.iso): " iso
+  fi
+  [ -n "$iso" ] || fail "No disc image selected. Run it as: $0 --iso /path/to/SSX3.iso" 10
+fi
+iso=$(realpath "$iso" 2>/dev/null) && [ -e "$iso" ] || fail "Your copy of SSX 3 wasn't found: $iso" 10
+say "  Disc: $iso"
+
+# Space: the build folder (the disc's files, the generated code, the build) and the game file
+base=${XDG_CACHE_HOME:-$HOME/.cache}/ssx3-builder
+mkdir -p "$base" || fail "Can't make the build folder $base" 60
+free_gb() { df -P -BG "$1" | awk 'NR==2 {sub("G","",$4); print $4}'; }
+[ "$(free_gb "$base")" -ge 10 ] || fail "Not enough free space for the build: 10 GB needed in $base." 60
+[ "$(free_gb "$out")" -ge 3 ] || fail "Not enough free space for the game: 3 GB needed in $out." 60
+
+# The build folder: the source, copied once (a build stopped halfway goes on from where it was)
+work=$base/$version
+if [ ! -f "$work/.copied" ]; then
+  rm -rf "$work"
+  mkdir -p "$work" && cp -a "$APPDIR/source" "$work/source" && touch "$work/.copied" ||
+    fail "Copying the source to $work failed." 60
+fi
+mkdir -p "$work/tmp"
+zip=$(ls "$APPDIR"/deps/ssx3-deps-*.zip 2>/dev/null | head -1)
+[ -f "$zip" ] || fail "This builder is incomplete (no build package in it)." 60
+
+# The sandbox: the build environment as /, the build folder, the disc and the output folder at their own
+# paths, no network (bwrap).
+env_in=(env -i HOME="$work" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        LANG=C.UTF-8 TERM="${TERM:-dumb}" SSX3_IN_CONTAINER=1)
+bwrap_run() {   # bwrap_run <bwrap binary> <command...>
+  local b=$1 e; shift
+  local args=(--tmpfs / --dev /dev --proc /proc --tmpfs /run --bind "$work/tmp" /tmp)
+  for e in "$APPDIR"/rootfs/*; do
+    case ${e##*/} in dev|proc|sys|tmp|run|home|root|media|mnt) continue ;; esac
+    if [ -L "$e" ]; then args+=(--symlink "$(readlink "$e")" "/${e##*/}"); else args+=(--ro-bind "$e" "/${e##*/}"); fi
+  done
+  args+=(--bind "$work" "$work" --ro-bind "$iso" "$iso" --bind "$out" "$out" --ro-bind "$zip" "$zip"
+         --ro-bind "$APPDIR/runtime-x86_64" /runtime --unshare-net --unshare-pid --die-with-parent
+         --chdir "$work/source")
+  "$b" "${args[@]}" "${env_in[@]}" "$@"
+}
+proot_run() {   # proot_run <command...>
+  PROOT_TMP_DIR="$work/tmp" "$APPDIR/bin/proot" -r "$APPDIR/rootfs" -b /dev -b /proc -b /sys \
+    -b "$work/tmp:/tmp" -b "$work" -b "$iso" -b "$out" -b "$zip" -b "$APPDIR/runtime-x86_64:/runtime" \
+    -w "$work/source" "${env_in[@]}" "$@"
+}
+run_in=
+try() {   # try <name> <runner...>: the sandbox works when /bin/true runs in it
+  [ "$sandbox" = auto ] || [ "$sandbox" = "$1" ] || return 1
+  local name=$1; shift
+  "$@" /bin/true >/dev/null 2>&1 || return 1
+  run_in=("$@"); say "  sandbox: $name"
+}
+host_bwrap=$(command -v bwrap 2>/dev/null)
+{ [ -n "$host_bwrap" ] && try bwrap bwrap_run "$host_bwrap"; } ||
+  { [ -x "$APPDIR/bin/bwrap" ] && try bwrap bwrap_run "$APPDIR/bin/bwrap"; } ||
+  try proot proot_run ||
+  fail "No sandbox works on this system (bubblewrap or proot), so the build can't run here." 60
+[ "${run_in[0]}" = proot_run ] &&
+  say "  (This system doesn't allow bubblewrap, so proot is used: the build can take a little longer.)"
+
+# The build (the port's own Linux build script), then the game as one file
+"${run_in[@]}" bash scripts/build-ssx3-linux.sh --iso "$iso" --deps-zip "$zip" --no-menu 2>&1 | tee "$work/build.log"
+rc=${PIPESTATUS[0]}
+[ "$rc" = 0 ] || fail "The build stopped (exit $rc). Details: $work/build.log (the build folder is kept: run this again to go on)." "$rc"
+"${run_in[@]}" bash scripts/appimage/make-game.sh dist/SSX3 /runtime "$out/SSX3.AppImage" ||
+  fail "Making SSX3.AppImage failed. Details above; the build folder is kept: $work" 50
+
+[ -n "$keep" ] || rm -rf "$work"
+printf '\n\033[32mDONE. Your game: %s\033[0m\n' "$out/SSX3.AppImage"
+say "Start it by opening it (or $out/SSX3.AppImage in a terminal). F1 opens the settings."
+say "Saves and settings are kept in ${XDG_DATA_HOME:-$HOME/.local/share}/ssx3."
+say "Steam Deck: add SSX3.AppImage to Steam as a non-Steam game."
+hold
+exit 0
