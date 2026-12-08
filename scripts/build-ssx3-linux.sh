@@ -190,15 +190,20 @@ cmake_version=$(cmake --version | sed -n '1s/[^0-9]*\([0-9.]*\).*/\1/p')
 echo "  cmake $cmake_version, clang $(clang -dumpversion): OK"
 
 # Python 3 with capstone (the disassembler) runs the recompiler: in its own environment here, as
-# distributions no longer let pip install into the system's Python.
+# distributions no longer let pip install into the system's Python. A system Python that already has it
+# (the offline builder AppImage's) is used as it is: no download.
 venv="$root/tools/venv"
-if ! "$venv/bin/python" -c "import capstone; assert capstone.__version__ == '5.0.7'" 2>/dev/null; then
-  echo "  installing capstone 5.0.7 (the disassembler) into $venv"
-  rm -rf "$venv"
-  python3 -m venv "$venv" && "$venv/bin/python" -m pip install --disable-pip-version-check --quiet 'capstone==5.0.7' ||
-    fail "Installing capstone (pip install capstone==5.0.7) failed." 32
+if python3 -c "import capstone; assert capstone.__version__ == '5.0.7'" 2>/dev/null; then
+  py=python3
+else
+  if ! "$venv/bin/python" -c "import capstone; assert capstone.__version__ == '5.0.7'" 2>/dev/null; then
+    echo "  installing capstone 5.0.7 (the disassembler) into $venv"
+    rm -rf "$venv"
+    python3 -m venv "$venv" && "$venv/bin/python" -m pip install --disable-pip-version-check --quiet 'capstone==5.0.7' ||
+      fail "Installing capstone (pip install capstone==5.0.7) failed." 32
+  fi
+  py="$venv/bin/python"
 fi
-py="$venv/bin/python"
 
 # ---------------------------------------------------------------- 2. the player's disc
 step "Select your SSX 3 (original Xbox) disc image"
