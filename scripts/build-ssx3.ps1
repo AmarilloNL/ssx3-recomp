@@ -314,6 +314,10 @@ if (-not (Test-Path "$deps\.version") -or (Get-Content "$deps\.version") -ne $De
     if (-not $DepsZip) { Remove-Item $zip }
     if (-not (Test-Path "$deps\xboxrecomp\CMakeLists.txt")) { Fail "The build package is incomplete (no xboxrecomp in it)." 40 }
     Set-Content "$deps\.version" $DepsPackage
+    # The last build's objects are from the old package. The new one's files keep the time the package
+    # was made, often before that build, so ninja would keep the old objects (and miss new functions):
+    # build anew.
+    if (Test-Path "$root\build-player") { Remove-Item "$root\build-player" -Recurse -Force }
 } else { Step "Build package already there" }
 # A zip keeps its files' local time without a time zone: west of where the package was made, its files
 # can be dated later than this PC's clock for a few hours, and ninja then re-runs CMake for ever
