@@ -157,10 +157,13 @@ rc=${PIPESTATUS[0]}
 "${run_in[@]}" bash scripts/appimage/make-game.sh dist/SSX3 /runtime "$out/SSX3.AppImage" ||
   fail "Making SSX3.AppImage failed. Details above; the build folder is kept: $work" 50
 
+# The last build's log stays (the build folder goes, unless --keep-work)
+cp -f "$work/build.log" "$base/build.log"
 [ -n "$keep" ] || rm -rf "$work"
 printf '\n\033[32mDONE. Your game: %s\033[0m\n' "$out/SSX3.AppImage"
 say "Start it by opening it (or $out/SSX3.AppImage in a terminal). F1 opens the settings."
-say "Saves and settings are kept in ${XDG_DATA_HOME:-$HOME/.local/share}/ssx3."
+say "Saves are kept in ${XDG_DATA_HOME:-$HOME/.local/share}/ssx3, the game's settings and logs in"
+say "${XDG_DATA_HOME:-$HOME/.local/share}/ssx3/appimage. This build's log: $base/build.log"
 say "Steam Deck: add SSX3.AppImage to Steam as a non-Steam game."
 hold
 exit 0
