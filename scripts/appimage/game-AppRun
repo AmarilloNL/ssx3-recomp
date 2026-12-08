@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# SSX 3 as one AppImage (made by make-game.sh from the player's own build): the start script.
+#
+# The game keeps its settings (ssx3.toml), logs and shader caches next to its program, and an AppImage
+# can't be written to. So the program, its libraries and licences are copied to
+# ~/.local/share/ssx3/appimage (only when they changed), the game's files are linked from here, and that
+# copy runs. Saves stay in ~/.local/share/ssx3, as with the installed game.
+set -u
+here=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+W=${XDG_DATA_HOME:-$HOME/.local/share}/ssx3/appimage
+mkdir -p "$W" || exit 1
+for f in "$here"/ssx3 "$here"/lib*.so* "$here"/LICENSE "$here"/NOTICE; do
+  [ -e "$f" ] || continue
+  # (replaced, not overwritten: a copy of the game that still runs keeps its own file)
+  cmp -s "$f" "$W/${f##*/}" || { cp -f "$f" "$W/.new" && mv -f "$W/.new" "$W/${f##*/}"; } || exit 1
+done
+[ -d "$here/licenses" ] && cp -rf "$here/licenses" "$W/"
+ln -sfn "$here/game" "$W/game"
+
+"$W/ssx3" "$@"
+rc=$?
+# The in-game restart (F1) starts a new game process and this one ends. This AppImage's files (the game's
+# data) stay only while this script runs, so it waits until no copy of the game is left.
+while :; do
+  running=
+  for p in /proc/[0-9]*; do
+    [ "$(readlink "$p/exe" 2>/dev/null)" = "$W/ssx3" ] && { running=1; break; }
+  done
+  [ -n "$running" ] || break
+  sleep 1
+done
+exit $rc
