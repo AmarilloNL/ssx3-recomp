@@ -33,7 +33,7 @@ declare -A supported=(
 )
 # The build package (no game code), the same one build-ssx3.ps1 downloads: the toolkit with this
 # port's patch is what Linux takes from it; SDL3, Vulkan and glslang come from the system.
-deps_package=deps-6
+deps_package=deps-7
 deps_url="https://github.com/AmarilloNL/ssx3-recomp/releases/download/$deps_package/ssx3-$deps_package.zip"
 dist="$root/dist/SSX3"
 

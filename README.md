@@ -17,7 +17,7 @@
 </div>
 
 > [!NOTE]
-> **Version 1.3.3, now also for Linux and Steam Deck.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.3.4, now also for Linux and Steam Deck.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!WARNING]
@@ -44,7 +44,7 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🧪 **Cheats** | F1 > Cheats: unlimited boost, max uber and super uber, max stats, all gear, infinite money, unlock all, no knockdowns, head start, fast recovery and Super AI. |
 | 🔊 **Sound** | The game's 5.1 mix, down to stereo on both speakers. |
 | ⚙️ **Settings menu** | F1 (or Back + Start) in the game. Every change is saved at once. |
-| 🐧 **Linux and Steam Deck** | The same game built natively for Linux, and on a Steam Deck in a container, so SteamOS stays as it is. |
+| 🐧 **Linux and Steam Deck** | The same game built natively for Linux, and on a Steam Deck in a container, so SteamOS stays as it is. Or offline, as one `SSX3.AppImage` file to keep. |
 
 ## 🗺️ To-do
 
@@ -55,6 +55,12 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 **Being worked on**
 
 - [ ] Frame interpolation out of beta: the rider select flashing
+
+**Done in 1.3.4**
+
+- [x] Linux offline builder: one AppImage builds the game from your disc without the internet, into one `SSX3.AppImage` file to keep
+- [x] F1 > Controls: Recover (getting up after a fall) as a button of its own
+- [x] A rare crash at start on Linux fixed
 
 **Done in 1.3.3**
 
@@ -137,6 +143,25 @@ the first time) and adds **SSX 3** to your app menu. The game goes in `~/SSX3-PC
 (`--folder` puts it elsewhere); your saves in `~/.local/share/ssx3`. Run the installer again to update.
 It needs SDL3, so a recent distribution: Arch and its relatives, Fedora 41, Ubuntu 25.04, Debian 13 or newer.
 
+### 📦 Linux, offline (AppImage)
+
+To keep a copy that works without the internet, now and later: download
+**`ssx3-builder-x86_64.AppImage`** (about 500 MB) from the [latest release](https://github.com/AmarilloNL/ssx3-recomp/releases/latest),
+make it executable and run it:
+
+```bash
+chmod +x ssx3-builder-x86_64.AppImage
+./ssx3-builder-x86_64.AppImage
+```
+
+It asks for your SSX 3 disc image and builds the game from it with everything it needs inside the
+AppImage: no downloads, no package manager, no password (**10 to 30 minutes**, about 10 GB free space
+while it builds). The result is **`SSX3.AppImage`** next to the builder (`--out` puts it elsewhere):
+your game in one file. Keep both files; run `SSX3.AppImage` on any Linux PC or Steam Deck with
+glibc 2.38 or newer (Ubuntu 24.04, Fedora 39, Debian 13, SteamOS 3.5 and newer). Your saves are in
+`~/.local/share/ssx3`, the game's settings and logs in `~/.local/share/ssx3/appimage`.
+On a Steam Deck, add `SSX3.AppImage` to Steam as a non-Steam game.
+
 ### 🎮 Steam Deck
 
 The same installer, from **Desktop Mode** (Konsole). SteamOS can't install the build tools, so the
@@ -158,7 +183,7 @@ Press **F1** (or **Back + Start** on a controller) in the game.
 | **Display** | Windowed, borderless or fullscreen · aspect ratio 4:3 or 16:9 · VSync · FPS counter |
 | **Graphics** | Render resolution 1x to 4x · anti-aliasing (FXAA, SMAA, MSAA 2x / 4x) · texture filtering · HD textures · dump textures |
 | **Audio** | Volume |
-| **Controls** | Profile (Xbox, PS2, Custom) · the button of each action: jump, boost, handplant, tweak, the four grabs, punches · vibration |
+| **Controls** | Profile (Xbox, PS2, Custom) · the button of each action: jump, boost, handplant, tweak, the four grabs, punches, recover · vibration · keyboard as player 1 or 2 |
 | **Keyboard** | What each key does |
 
 | Key | Controller | Does |
@@ -194,7 +219,8 @@ the end of the name, and put it in `textures`. PNG, JPEG and BMP work.
 
 Both stay in the install folder: saves in `source\dist\SSX3\userdata`, settings in
 `source\dist\SSX3\ssx3.toml`. On Linux the settings are there too and the saves are in
-`~/.local/share/ssx3` (HD texture packs then go in `~/.local/share/ssx3/textures`).
+`~/.local/share/ssx3` (HD texture packs then go in `~/.local/share/ssx3/textures`). With
+`SSX3.AppImage` the settings are in `~/.local/share/ssx3/appimage`.
 
 ## 🗑️ Uninstalling
 
