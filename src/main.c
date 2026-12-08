@@ -401,12 +401,16 @@ static const char *const kBtnName[8] = { "A", "B", "X", "Y", "Black", "White", "
 
 #define ACT_METHOD_GRIND SSX3_ACT_COUNT
 /* The lines (by name; "Trick" and "UberGrind" also with their numbers) and which of their names stand
- * for which action. */
-static const struct {
+ * for which action: input.map (the game's Default layout), then input2.map (Pro: jump and boost on the
+ * triggers, the grabs on the face buttons, punches on X and Y; its sticks stay as they are). Trick and
+ * UberGrind first in both (ps2_swap). */
+typedef struct {
     const char *line;
     const char *name[4];
     int act[4];
-} kBindRules[] = {
+} BindRule;
+#define BIND_RULES 12
+static const BindRule kBindRules[BIND_RULES] = {
     { "Trick", { "X", "Y", "ShoulderR1", "B" }, { SSX3_ACT_METHOD, SSX3_ACT_MUTE, SSX3_ACT_STALEFISH, SSX3_ACT_INDY } },
     { "UberGrind", { "ShoulderL1", "Y", "ShoulderR1", "B" },
       { ACT_METHOD_GRIND, SSX3_ACT_MUTE, SSX3_ACT_STALEFISH, SSX3_ACT_INDY } },
@@ -418,6 +422,23 @@ static const struct {
     { "Tweak", { "ShoulderL1" }, { SSX3_ACT_TWEAK } },
     { "AttackLeft", { "ShoulderL1" }, { SSX3_ACT_PUNCH_L } },
     { "AttackRight", { "ShoulderR1" }, { SSX3_ACT_PUNCH_R } },
+    { "LateSpin", { "ShoulderR1" }, { SSX3_ACT_JUMP } },            /* Pro: held jump */
+    { "RailBalance", { "ShoulderR1" }, { SSX3_ACT_JUMP } },
+};
+static const BindRule kBindRulesPro[BIND_RULES] = {
+    { "Trick", { "X", "Y", "A", "B" }, { SSX3_ACT_METHOD, SSX3_ACT_MUTE, SSX3_ACT_STALEFISH, SSX3_ACT_INDY } },
+    { "UberGrind", { "X", "Y", "A", "B" },
+      { ACT_METHOD_GRIND, SSX3_ACT_MUTE, SSX3_ACT_STALEFISH, SSX3_ACT_INDY } },
+    { "JumpPressed", { "ShoulderR1" }, { SSX3_ACT_JUMP } },
+    { "JumpHeld", { "ShoulderR1" }, { SSX3_ACT_JUMP } },
+    { "BoostPressed", { "ShoulderL1" }, { SSX3_ACT_BOOST } },
+    { "BoostHeld", { "ShoulderL1" }, { SSX3_ACT_BOOST } },
+    { "WipeoutRecover", { "ShoulderL1" }, { SSX3_ACT_BOOST } },
+    { "Tweak", { "ShoulderL1" }, { SSX3_ACT_TWEAK } },
+    { "AttackLeft", { "X" }, { SSX3_ACT_PUNCH_L } },
+    { "AttackRight", { "Y" }, { SSX3_ACT_PUNCH_R } },
+    { "LateSpin", { "ShoulderR1" }, { SSX3_ACT_JUMP } },            /* held jump */
+    { "RailBalance", { "ShoulderR1" }, { SSX3_ACT_JUMP } },
 };
 
 /* The buttons of bits as an expression, each with suffix (".pressed" or ""). */
@@ -456,9 +477,11 @@ static int ps2_swap(size_t r, int num, int act)
     return act;
 }
 
-/* One line of input.map with the profile's buttons into out (cap bytes); ps2: as the PS2 pairs them. */
-static void bind_line(const int *binds, int ps2, const char *line, size_t len, char *out, size_t cap)
+/* One line of input.map (pro: input2.map) with the profile's buttons into out (cap bytes); ps2: as the
+ * PS2 pairs them -- Pro's own tricks already pair nose and melancholy so, only its uber grinds swap. */
+static void bind_line(const int *binds, int ps2, int pro, const char *line, size_t len, char *out, size_t cap)
 {
+    const BindRule *kRules = pro ? kBindRulesPro : kBindRules;
     size_t i = 0, o = 0, r, nl;
     const char *p = line;
     int grind = binds[SSX3_ACT_METHOD] & ~binds[SSX3_ACT_BOOST], num = 0;
@@ -473,15 +496,15 @@ static void bind_line(const int *binds, int ps2, const char *line, size_t len, c
         snprintf(out, cap, "Handplant\t\t= %s;   // F1 > Controls\r\n", expr);
         return;
     }
-    for (r = 0; r < sizeof kBindRules / sizeof kBindRules[0]; r++) {
-        size_t ln = strlen(kBindRules[r].line), d = ln;
+    for (r = 0; r < BIND_RULES; r++) {
+        size_t ln = strlen(kRules[r].line), d = ln;
         while (d < nl && p[d] >= '0' && p[d] <= '9') d++;       /* Trick12, UberGrind3 */
-        if (!strncmp(p, kBindRules[r].line, ln) && d == nl) {
+        if (!strncmp(p, kRules[r].line, ln) && d == nl) {
             num = d > ln ? atoi(p + ln) : 0;
             break;
         }
     }
-    if (r == sizeof kBindRules / sizeof kBindRules[0]) {
+    if (r == BIND_RULES) {
         snprintf(out, cap, "%.*s", (int)len, line);
         return;
     }
@@ -498,12 +521,12 @@ static void bind_line(const int *binds, int ps2, const char *line, size_t len, c
         if (ident_char(line[i]) && !ident_char(line[i - 1])) {
             size_t j = i, k;
             while (j < len && ident_char(line[j])) j++;
-            for (k = 0; k < 4 && kBindRules[r].name[k]; k++)
-                if (j - i == strlen(kBindRules[r].name[k]) && !strncmp(line + i, kBindRules[r].name[k], j - i))
+            for (k = 0; k < 4 && kRules[r].name[k]; k++)
+                if (j - i == strlen(kRules[r].name[k]) && !strncmp(line + i, kRules[r].name[k], j - i))
                     break;
-            if (k < 4 && kBindRules[r].name[k]) {
+            if (k < 4 && kRules[r].name[k]) {
                 char suffix[24] = "";
-                int act = ps2 ? ps2_swap(r, num, kBindRules[r].act[k]) : kBindRules[r].act[k];
+                int act = ps2 && !(pro && r == 0) ? ps2_swap(r, num, kRules[r].act[k]) : kRules[r].act[k];
                 if (j < len && line[j] == '.') {                  /* .pressed / .held: on each button */
                     size_t q = j + 1;
                     while (q < len && ident_char(line[q])) q++;
@@ -524,10 +547,43 @@ static void bind_line(const int *binds, int ps2, const char *line, size_t len, c
     out[o] = 0;
 }
 
+/* When a game save (Save/Load > Load game, or the game's own load) was last opened: game_options_tick puts
+ * the kept options back over the ones it brings. A game save holds the options of when it was saved, so
+ * loading progress turned a player's Pro back to Default (#5). Options saves (Load options) stay as the
+ * game does them: they are small (2656 bytes), game saves are not (about 40 KB). */
+static volatile unsigned long long g_game_save_at;
+
+static void game_save_check(const char *xbox_path)
+{
+    xbox_host_char h[MAX_PATH];
+    char path[MAX_PATH * 3];
+    FILE *f;
+    long len = 0;
+    if (!xbox_translate_path(xbox_path, h, MAX_PATH) || !host_to_utf8(h, path, sizeof path))
+        return;
+    if (!(f = ssx3_fopen(path, "rb")))
+        return;
+    if (fseek(f, 0, SEEK_END) == 0)
+        len = ftell(f);
+    fclose(f);
+    if (len > 8192) {
+        g_game_save_at = GetTickCount64();
+        fprintf(stderr, "[OPTIONS] a game save is read (%ld bytes): the kept options stay\n", len);
+        fflush(stderr);
+    }
+}
+
+/* input.map (the game's Default layout) and input2.map (Pro) with F1 > Controls' buttons, as
+ * input-controls.map and input-controls-pro.map next to the exe. Game saves: game_save_check. */
 static int grab_controls_redirect(const char *xbox_path, xbox_host_char *host, DWORD size)
 {
-    static const char tail[] = "\\data\\config\\input.map";
-    size_t n = strlen(xbox_path), t = sizeof tail - 1;
+    static const char tail[] = "\\data\\config\\input.map", tail2[] = "\\data\\config\\input2.map";
+    size_t n = strlen(xbox_path), t = sizeof tail - 1, t2 = sizeof tail2 - 1;
+    int pro = n >= t2 && !_stricmp(xbox_path + n - t2, tail2);
+    if (n > 9 && !_stricmp(xbox_path + n - 9, "\\Data.ssx")) {
+        game_save_check(xbox_path);
+        return 0;
+    }
     xbox_host_char hsrc[MAX_PATH];
     char src[MAX_PATH * 3], dst[MAX_PATH * 3];
     FILE *in, *out;
@@ -535,22 +591,23 @@ static int grab_controls_redirect(const char *xbox_path, xbox_host_char *host, D
     int game[SSX3_ACT_COUNT], profile = g_ssx3_settings.controls_profile;
     const int *binds = g_ssx3_settings.binds[profile];
     ssx3_controls_preset(SSX3_PROFILE_XBOX, game);
-    if (!memcmp(binds, game, sizeof game) || n < t || _stricmp(xbox_path + n - t, tail))
+    if (!memcmp(binds, game, sizeof game) || (!pro && (n < t || _stricmp(xbox_path + n - t, tail))))
         return 0;                                                 /* the game's own layout: its own file */
     if (!xbox_translate_path(xbox_path, hsrc, MAX_PATH) || !host_to_utf8(hsrc, src, sizeof src))
         return 0;
     if (!ssx3_exe_dir(dst, sizeof dst - 32))
         return 0;
-    strcat(dst, SSX3_SEP "input-controls.map");
+    strcat(dst, pro ? SSX3_SEP "input-controls-pro.map" : SSX3_SEP "input-controls.map");
     if (!(in = ssx3_fopen(src, "rb")))
         return 0;
     if (!(out = ssx3_fopen(dst, "wb"))) {
         fclose(in);
         return 0;
     }
-    fprintf(out, "// SSX 3 port: the game's input.map with F1 > Controls > %s\r\n", ssx3_profile_names[profile]);
+    fprintf(out, "// SSX 3 port: the game's %s with F1 > Controls > %s\r\n", pro ? "input2.map (Pro)" : "input.map",
+            ssx3_profile_names[profile]);
     while (fgets(line, sizeof line, in)) {
-        bind_line(binds, profile == SSX3_PROFILE_PS2, line, strlen(line), conv, sizeof conv);
+        bind_line(binds, profile == SSX3_PROFILE_PS2, pro, line, strlen(line), conv, sizeof conv);
         fputs(conv, out);
     }
     fclose(in);
@@ -589,10 +646,19 @@ static void game_options_tick(void)
     volatile uint8_t *slots = (volatile uint8_t *)((uintptr_t)g_xbox_mem_offset + ssx3_pad_slots);
     volatile uint32_t *word = (volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + ssx3_rule_flags + 8);
     volatile uint8_t *hud = (volatile uint8_t *)word + 4;
-    int k, changed = 0;
-    if (!applied) {
-        if (*(volatile uint32_t *)(slots + 4) == 0 || (*word & 0x12000000u) != 0x12000000u)
-            return;                                               /* the defaults aren't set yet */
+    unsigned long long save_at = g_game_save_at;
+    int k, changed = 0, after_save = applied && save_at && GetTickCount64() - save_at < 10000;
+    if (!applied && (*(volatile uint32_t *)(slots + 4) == 0 || (*word & 0x12000000u) != 0x12000000u))
+        return;                                                   /* the defaults aren't set yet */
+    if (after_save) {                                             /* only what a loaded game save changed */
+        int same = (*word & 0x12000000u) == 0x12000000u;
+        for (k = 0; k < 2; k++)
+            same &= slots[32 * k + 0x0A] == last[k];
+        same &= (int)(*word & 0x7FFFFFFFu) == last_word && *hud == last_hud;
+        if (same)
+            return;
+    }
+    if (!applied || after_save) {
         for (k = 0; k < 2; k++)
             slots[32 * k + 0x0A] = (uint8_t)(last[k] = g_ssx3_settings.game_layout[k]);
         if (g_ssx3_settings.game_options >= 0 && ((uint32_t)g_ssx3_settings.game_options & 0x12000000u) == 0x12000000u)
@@ -604,10 +670,11 @@ static void game_options_tick(void)
         *(volatile uint8_t *)((uintptr_t)g_xbox_mem_offset + ssx3_options_saved + 4) = *hud;
         last_word = (int)(*word & 0x7FFFFFFFu);
         last_hud = *hud;
-        applied = 1;
-        fprintf(stderr, "[OPTIONS] the game's options put back: %08X %02X, controllers 1P %s, 2P %s\n",
-                (unsigned)last_word, (unsigned)last_hud, last[0] ? "Pro" : "Default", last[1] ? "Pro" : "Default");
+        fprintf(stderr, "[OPTIONS] the game's options put back%s: %08X %02X, controllers 1P %s, 2P %s\n",
+                applied ? " after a game save" : "", (unsigned)last_word, (unsigned)last_hud,
+                last[0] ? "Pro" : "Default", last[1] ? "Pro" : "Default");
         fflush(stderr);
+        applied = 1;
         return;
     }
     for (k = 0; k < 2; k++) {
