@@ -37,8 +37,8 @@ $Supported = @{
 }
 # The build package (no game code): xboxrecomp v0.18.0 with patches\xboxrecomp-v0.18.0-ssx3.patch,
 # SDL3 3.4.20 for Visual C++, and the Vulkan SDK 1.4.363's headers, vulkan-1.lib and glslang.
-$DepsPackage = 'deps-5'
-$DepsPackageUrl = "https://github.com/AmarilloNL/ssx3-recomp/releases/download/$DepsPackage/ssx3-deps-5.zip"
+$DepsPackage = 'deps-6'
+$DepsPackageUrl = "https://github.com/AmarilloNL/ssx3-recomp/releases/download/$DepsPackage/ssx3-deps-6.zip"
 $Dist = "$root\dist\SSX3"
 
 function Step($text) { Write-Host ""; Write-Host "==> $text" -ForegroundColor Cyan }

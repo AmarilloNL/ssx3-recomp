@@ -17,7 +17,7 @@
 </div>
 
 > [!NOTE]
-> **Version 1.3.2, now also for Linux and Steam Deck.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.3.3, now also for Linux and Steam Deck.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!WARNING]
@@ -55,6 +55,12 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 **Being worked on**
 
 - [ ] Frame interpolation out of beta: the rider select flashing
+
+**Done in 1.3.3**
+
+- [x] Controller 1P / 2P (Default or Pro) and the other options stay when the game loads a game save
+- [x] F1 > Controls button layouts with the game's Pro layout too
+- [x] The keyboard as player 2: split screen with one controller and the keyboard
 
 **Done in 1.3.2**
 
