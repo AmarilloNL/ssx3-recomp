@@ -4182,10 +4182,10 @@ index 0000000..46efe4f
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..019c439
+index 0000000..81250e3
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,9363 @@
+@@ -0,0 +1,9371 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -8049,6 +8049,10 @@ index 0000000..019c439
 +}
 +
 +#if !defined(__SWITCH__)
++/* ready() waits for it: the Vulkan loader is not safe to enter from two threads while one of them is
++ * still loading the driver. With ready() first in (a fast start), vkEnumerateInstanceExtensionProperties
++ * there met the NVIDIA driver half loaded by vkCreateInstance here and called a null pointer (Linux). */
++static SDL_Thread *s_precheck;
 +static int SDLCALL vk_precheck_thread(void *arg)
 +{
 +    (void)arg;
@@ -8083,6 +8087,12 @@ index 0000000..019c439
 +
 +    if (s_state)
 +        return s_state > 0;
++#if !defined(__SWITCH__)
++    if (s_precheck) {
++        SDL_WaitThread(s_precheck, NULL);
++        s_precheck = NULL;
++    }
++#endif
 +    s_state = -1;
 +    s_trace = getenv("RECOMP_GL_TRACE") != NULL;
 +    {
@@ -13529,10 +13539,8 @@ index 0000000..019c439
 +    fprintf(stderr, "[BOOT] NV2A Vulkan renderer registered\n");
 +#if !defined(__SWITCH__)
 +    {
-+        SDL_Thread *t = SDL_CreateThread(vk_precheck_thread, "vk_precheck", NULL);
-+        if (t)
-+            SDL_DetachThread(t);
-+        else
++        s_precheck = SDL_CreateThread(vk_precheck_thread, "vk_precheck", NULL);
++        if (!s_precheck)
 +            vk_precheck();
 +    }
 +#else
