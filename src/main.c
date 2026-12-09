@@ -1599,6 +1599,10 @@ static int ssx3_main(void)
     }
 #endif
 
+    /* F1 > Display > Skip logos (#10): the EA and THX movies are taken off the list of those still to play */
+    if (g_ssx3_settings.skip_intro)
+        *(volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + ssx3_boot_movies) &= ~3u;
+
     /* Step 7: Call the recompiled entry point */
     printf("\nStarting game...\n");
     fflush(stdout);

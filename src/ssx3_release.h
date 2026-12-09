@@ -39,6 +39,10 @@ extern const uint32_t ssx3_recover_prompts;
 extern const uint32_t ssx3_recover_pics;
 void ssx3_hud_prompts(void);             /* at the start of the race HUD's setup (main.c) */
 
+/* The movies still to play at start, a dword of bits: 1 the EA logo, 2 THX's, 4 the intro (7 in the XBE;
+ * sub_00080730 in Europe plays the lowest and clears it). */
+extern const uint32_t ssx3_boot_movies;
+
 /* Infinite money: each rider's money, a dword in the riders' records (0xF88 bytes each, 10 riders a
  * player, 2 players). Unlock all: the game's own cheat code check (the Options cheat screen's; cdecl,
  * (const char *code), al = 1 when it took one), and the pointer it makes its unlock managers behind

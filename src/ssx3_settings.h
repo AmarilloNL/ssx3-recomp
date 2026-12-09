@@ -31,6 +31,7 @@ typedef struct {
                          * recover: boost's) */
     int volume;         /* 0..100 */
     int vibration;      /* 1: controller rumble on */
+    int skip_intro;     /* 1: the EA and THX logo movies at start are left out (#10) */
     int keyboard_player;    /* 0: the keyboard plays along with controller 1; 1: it is player 2 */
     int game_layout[2]; /* the game's own Controller 1P / 2P setting, 0 Default, 1 Pro: the game never loads
                          * its saved options at start, so the port keeps them (main.c, game_options_tick) */

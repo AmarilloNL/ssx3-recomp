@@ -193,8 +193,10 @@ const Tab *Tabs(int *n) {
                "Beta: a frame between each two the game makes, for 100 Hz+ screens. Known issue: the rider "
                "select can flash. Restart to apply.",
                &S().interpolation, kOffOn),
-          Pick("FPS counter", "Shown in the top-left corner.", &S().fps_counter, kFpsCounter)},
-         5},
+          Pick("FPS counter", "Shown in the top-left corner.", &S().fps_counter, kFpsCounter),
+          Pick("Skip logos", "Starts without the EA and THX logo movies. Takes effect the next time the game "
+               "starts.", &S().skip_intro, kOffOn)},
+         6},
         {"Graphics",
          {Pick("Resolution", "How many pixels the game is drawn with. Sizes too big for this GPU are skipped.",
                &S().render_scale, kScales, ScaleFits),

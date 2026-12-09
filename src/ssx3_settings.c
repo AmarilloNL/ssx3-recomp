@@ -44,6 +44,7 @@ static const struct {
     { "controls_profile", &g_ssx3_settings.controls_profile, 0, SSX3_PROFILE_COUNT - 1 },
     { "volume",       &g_ssx3_settings.volume,       0, 100 },
     { "vibration",    &g_ssx3_settings.vibration,    0, 1 },
+    { "skip_intro",   &g_ssx3_settings.skip_intro,   0, 1 },
     { "keyboard_player", &g_ssx3_settings.keyboard_player, 0, 1 },
     { "game_controller_1p", &g_ssx3_settings.game_layout[0], 0, 1 },
     { "game_controller_2p", &g_ssx3_settings.game_layout[1], 0, 1 },
