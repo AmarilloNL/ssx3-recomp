@@ -56,6 +56,11 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 
 - [ ] Frame interpolation out of beta: the rider select flashing
 
+**Done in 1.3.5**
+
+- [x] The in-race RECOVER prompt shows the button Recover is on in F1 > Controls
+- [x] F1 > Display > Skip logos: start without the EA and THX movies
+
 **Done in 1.3.4**
 
 - [x] Linux offline builder: one AppImage builds the game from your disc without the internet, into one `SSX3.AppImage` file to keep
@@ -188,7 +193,7 @@ Press **F1** (or **Back + Start** on a controller) in the game.
 
 | Tab | Settings |
 | --- | --- |
-| **Display** | Windowed, borderless or fullscreen · aspect ratio 4:3 or 16:9 · VSync · FPS counter |
+| **Display** | Windowed, borderless or fullscreen · aspect ratio 4:3 or 16:9 · VSync · FPS counter · skip the logo movies |
 | **Graphics** | Render resolution 1x to 4x · anti-aliasing (FXAA, SMAA, MSAA 2x / 4x) · texture filtering · HD textures · dump textures |
 | **Audio** | Volume |
 | **Controls** | Profile (Xbox, PS2, Custom) · the button of each action: jump, boost, handplant, tweak, the four grabs, punches, recover · vibration · keyboard as player 1 or 2 |
