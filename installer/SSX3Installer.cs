@@ -501,8 +501,8 @@ static class Install {
   // default.xbe without the rest of its disc next to it (see IsGameCopy).
   public static bool IsLoneXbe(string path) {
     try {
-      return Path.GetFileName(path).Equals("default.xbe", StringComparison.OrdinalIgnoreCase) && File.Exists(path) &&
-             !Directory.Exists(Path.Combine(Path.GetDirectoryName(path), "data"));
+      return string.Equals(Path.GetFileName(path), "default.xbe", StringComparison.OrdinalIgnoreCase) &&
+             File.Exists(path) && !IsGameCopy(path);
     } catch (Exception) {
       return false;
     }
