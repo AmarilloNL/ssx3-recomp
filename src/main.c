@@ -576,6 +576,54 @@ static void game_save_check(const char *xbox_path)
     }
 }
 
+/* The game's name hash (sub_001AAEA0 in Europe): its texture and HUD font names are looked up by it. */
+static uint32_t game_name_hash(const char *s)
+{
+    uint32_t h = 0, g;
+    for (; *s; s++) {
+        h = (h << 4) + (uint32_t)(int32_t)(signed char)*s;
+        if ((g = h & 0xF0000000u) != 0)
+            h ^= g ^ (g >> 23);
+    }
+    return h;
+}
+
+/* #8, at the start of the race HUD's setup (it reads both right after): its wipeout prompt names the button
+ * Recover is on, as input-controls*.map has it (Recover's own buttons, else Boost's; the first of several).
+ * The game's are fixed per layout: the text "RECOVER = @x" (@name: a HUD font button) and the picture beside
+ * the meter, X on Default, LT on Pro. With the game's own buttons nothing changes. */
+void ssx3_hud_prompts(void)
+{
+    /* by SSX3_BTN_* bit: the HUD font's name and the HUD's picture; LB and RB (the original pad's White and
+     * Black) have neither, so their name is written out */
+    static const char *const kTok[8] = { "@a", "@b", "@x", "@y", "LB", "RB", "@l1", "@r1" };
+    static const char *const kPic[8] = { "xbbt_a", "xbbt_b", "xbbt_x", "xbbt_y", NULL, NULL, "xbtr_L", "xbtr_R" };
+    static const char *const kGamePic[2] = { "xbbt_x", "xbtr_L" };   /* Default's, Pro's */
+    int game[SSX3_ACT_COUNT], i, s;
+    const int *binds = g_ssx3_settings.binds[g_ssx3_settings.controls_profile];
+    int bits = binds[SSX3_ACT_RECOVER] ? binds[SSX3_ACT_RECOVER] : binds[SSX3_ACT_BOOST];
+    ssx3_controls_preset(SSX3_PROFILE_XBOX, game);
+    if (!g_xbox_mem_offset || !memcmp(binds, game, sizeof game))
+        return;
+    for (i = 0; i < 8 && !((bits >> i) & 1); i++)
+        ;
+    if (i == 8)
+        return;
+    for (s = 0; s < 4; s++)
+        snprintf((char *)((uintptr_t)g_xbox_mem_offset + ssx3_recover_prompts + 16u * s), 16, "RECOVER = %s",
+                 kTok[i]);
+    /* shortcut: LB/RB keep the game's picture (the HUD has none for them); draw one if players ask */
+    for (s = 0; s < 2 && kPic[i]; s++) {
+        volatile uint32_t *h = (volatile uint32_t *)((uintptr_t)g_xbox_mem_offset + ssx3_recover_pics + 4u * s);
+        uint32_t want = game_name_hash(kPic[i]);
+        if (*h == game_name_hash(kGamePic[s]) || *h == want)   /* the game's own, or ours from the last race */
+            *h = want;
+        else
+            fprintf(stderr, "[CONTROLS] the HUD's %s picture is not where expected (%08X): left as it is\n",
+                    kGamePic[s], (unsigned)*h);
+    }
+}
+
 /* input.map (the game's Default layout) and input2.map (Pro) with F1 > Controls' buttons, as
  * input-controls.map and input-controls-pro.map next to the exe. Game saves: game_save_check. */
 static int grab_controls_redirect(const char *xbox_path, xbox_host_char *host, DWORD size)

@@ -25,6 +25,12 @@ const uint32_t ssx3_main_loop = 0x003A930Cu;
 const uint32_t ssx3_rule_flags = 0x00367FB4u;
 const uint32_t ssx3_pad_slots = 0x00367FDCu;
 const uint32_t ssx3_options_saved = 0x00345600u;
+/* the race HUD's four "RECOVER = @x" prompts (pointer table 0x0030C848, read by sub_000AC090) */
+const uint32_t ssx3_recover_prompts = 0x00292F20u;
+/* xbbt_x's and xbtr_L's hashes (set by sub_00222B80); sub_000AC090 loads them into its +0x4DC, +0x4E0, which
+ * sub_000AD480 draws beside the meter */
+const uint32_t ssx3_recover_pics = 0x00368900u;
+void sub_000AC090_enter(void) { ssx3_hud_prompts(); }
 
 /* rider 0's money (read by sub_0004DFE0); the cheat code check (called by the cheat screen at 0x00091663);
  * its managers' pointer (made by sub_0004BD50) */

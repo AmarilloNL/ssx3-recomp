@@ -31,6 +31,14 @@ extern const uint32_t ssx3_pad_slots;
  * opening its Options menu puts the live ones back from it (sub_00050700 in Europe). */
 extern const uint32_t ssx3_options_saved;
 
+/* The race HUD's wipeout prompt: four strings of 16 bytes, "RECOVER = @i", "@g", "@l1", "@x" (the HUD
+ * picks one by the controller layout, #8); @name is a button picture of the HUD font. */
+extern const uint32_t ssx3_recover_prompts;
+/* The HUD's names (hashes) of the pictures beside the wipeout meter: X's (Default), then LT's (Pro); its
+ * setup loads them from these. */
+extern const uint32_t ssx3_recover_pics;
+void ssx3_hud_prompts(void);             /* at the start of the race HUD's setup (main.c) */
+
 /* Infinite money: each rider's money, a dword in the riders' records (0xF88 bytes each, 10 riders a
  * player, 2 players). Unlock all: the game's own cheat code check (the Options cheat screen's; cdecl,
  * (const char *code), al = 1 when it took one), and the pointer it makes its unlock managers behind

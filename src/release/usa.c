@@ -28,6 +28,9 @@ const uint32_t ssx3_main_loop = 0x0037E18Cu;
 const uint32_t ssx3_rule_flags = 0x00339254u;
 const uint32_t ssx3_pad_slots = 0x0033927Cu;   /* scripts/port-addresses.py data=0x00051030:0x00367FDC */
 const uint32_t ssx3_options_saved = 0x003168A0u;   /* data=0x000506EB:0x00345600 */
+const uint32_t ssx3_recover_prompts = 0x0028C830u;   /* Europe 0x00292F20: the same four strings */
+const uint32_t ssx3_recover_pics = 0x00339B30u;      /* Europe 0x00368900 (set at 0x002222F0) */
+void sub_000AC050_enter(void) { ssx3_hud_prompts(); }   /* Europe sub_000AC090 (port-addresses.py) */
 
 /* money (Europe 0x003474B4, read by sub_0004DFB0); the cheat code check (Europe 0x0008E270); its
  * managers' pointer (Europe 0x00363DF0, made by sub_0004BD20) */
