@@ -71,7 +71,7 @@ podman image exists "$tag" || printf '%s\n' "$extra" | podman build -t "$tag" -f
 work=$(mktemp -d "$cache/make.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 app=$work/AppDir
-mkdir -p "$app/rootfs" "$app/source" "$app/deps" "$app/bin" "$app/licenses"
+mkdir -p "$app/rootfs" "$app/port" "$app/deps" "$app/bin" "$app/licenses"
 
 step "Static bubblewrap (from its release source)"
 podman run --rm -v "$bwrap_tar:/src.tar.xz:ro" -v "$app/bin:/out" -v "$app/licenses:/lic" "$alpine" sh -euc '
@@ -94,20 +94,24 @@ rm -rf "$app/rootfs"/var/cache/apt/* "$app/rootfs"/var/lib/apt/lists/* "$app/roo
 find "$app/rootfs/usr/share/doc" -type f ! -name copyright -delete
 
 step "The source ($ref) and the build package"
-git -C "$root" archive "$ref" | tar -x -C "$app/source"
+git -C "$root" archive "$ref" | tar -x -C "$app/port"
 version=$(git -C "$root" describe --tags --always "$ref")
-echo "$version" > "$app/source/VERSION"
+echo "$version" > "$app/port/VERSION"
 cp "$deps_zip" "$app/deps/"
 cp "$runtime" "$app/runtime-x86_64"
-cp "$app/source/scripts/appimage/builder-AppRun" "$app/AppRun"
+cp "$app/port/scripts/appimage/builder-AppRun" "$app/AppRun"
+# RecompLauncher reads this one, at the AppImage's root, and unpacks the AppImage into the game's folder:
+# the port's source goes in port/, so the game the builder makes there (source/dist/SSX3, as the Windows
+# setup's) isn't in a folder an update replaces.
+cp "$app/port/recomplauncher.json" "$app/recomplauncher.json"
 chmod +x "$app/AppRun"
-cp "$app/source/art/icon.png" "$app/ssx3-builder.png"
+cp "$app/port/art/icon.png" "$app/ssx3-builder.png"
 ln -s ssx3-builder.png "$app/.DirIcon"
 printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=SSX 3 builder' \
   'Comment=Builds the SSX 3 PC port from your own disc, offline' 'Exec=AppRun' 'Icon=ssx3-builder' \
   'Categories=Game;' 'Terminal=true' > "$app/ssx3-builder.desktop"
-cp "$app/source/LICENSE" "$app/licenses/ssx3-recomp-LICENSE"
-cp "$app/source/NOTICE" "$app/licenses/ssx3-recomp-NOTICE"
+cp "$app/port/LICENSE" "$app/licenses/ssx3-recomp-LICENSE"
+cp "$app/port/NOTICE" "$app/licenses/ssx3-recomp-NOTICE"
 cp "$app/rootfs/usr/share/common-licenses/GPL-2" "$app/licenses/proot-COPYING"
 cp "$app/rootfs/usr/share/doc/libcap2/copyright" "$app/licenses/libcap-License"
 cp "$musl_copyright" "$app/licenses/musl-COPYRIGHT"
@@ -130,7 +134,7 @@ step "SOURCES.txt"
   echo "AppImage type-2 runtime 20251108 (MIT), $runtime_url ; source https://github.com/AppImage/type2-runtime/tree/20251108"
   echo "  statically linked in it: libfuse3 (LGPL-2.1, https://github.com/libfuse/libfuse) and squashfuse"
   echo "  (BSD-2-Clause, https://github.com/vasi/squashfuse), as that release's build lists them"
-  echo "The SSX 3 port itself: source/ (MIT), https://github.com/AmarilloNL/ssx3-recomp/tree/$version"
+  echo "The SSX 3 port itself: port/ (MIT), https://github.com/AmarilloNL/ssx3-recomp/tree/$version"
   echo
   echo "Ubuntu packages (package version source-package source-version):"
   podman run --rm "$tag" dpkg-query -W -f '${Package} ${Version} ${source:Package} ${source:Version}\n'

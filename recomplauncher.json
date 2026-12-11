@@ -16,14 +16,15 @@
     }
   ],
   "start": {
-    "program": ["ssx3-recomp.exe"],
+    "program": ["ssx3-recomp.exe", "ssx3-builder-x86_64.AppImage"],
     "args": ["--play"]
   },
   "system": {
-    "windows": { "graphics": { "vulkan": "1.3" } }
+    "windows": { "graphics": { "vulkan": "1.3" } },
+    "linux": { "glibc": "2.38", "graphics": { "vulkan": "1.3" } }
   },
   "prepare": {
-    "program": ["ssx3-recomp.exe"],
+    "program": ["ssx3-recomp.exe", "ssx3-builder-x86_64.AppImage"],
     "args": ["--prepare", "--game", "{input:game}"],
     "label": "Recompiling SSX 3 for your PC from your disc (10 to 30 minutes the first time)",
     "options": [
@@ -37,7 +38,7 @@
         "license": { "name": "Microsoft Visual Studio license terms", "url": "https://visualstudio.microsoft.com/license-terms/" }
       }
     ],
-    "done": ["{install}/source/dist/SSX3/ssx3.exe"]
+    "done": ["{install}/source/.ssx3-built"]
   },
   "saves": [
     "{install}/source/dist/SSX3/userdata/UDATA",
@@ -63,7 +64,8 @@
     "31": "The Visual Studio C++ build tools are incomplete. Open the Visual Studio Installer, choose Modify, and tick the MSVC C++ build tools and a Windows SDK.",
     "32": "Python couldn't be installed. Install Python 3 from python.org, then set SSX 3 up again.",
     "40": "A download failed. Check this PC is online and set SSX 3 up again.",
-    "50": "The build failed. The full log is build-ssx3.log in the game's source folder."
+    "50": "The build failed. The full log is build-ssx3.log in the game's source folder (on Linux, the last line says where it is).",
+    "60": "This PC can't build SSX 3 as it is: on Windows, Smart App Control blocks the build (turn it off in Windows Security, App & browser control); on Linux, the system is older than glibc 2.38, there isn't enough free space, or no sandbox (bubblewrap or proot) works. The last line says which."
   },
   "groups": [{ "id": "Advanced", "advanced": true }],
   "settings": [

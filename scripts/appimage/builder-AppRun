@@ -13,16 +13,49 @@
 #   --sandbox: which sandbox to use (default: the first that works).
 # Exit codes, as the build script's: 10-12 the disc, 30-32 the build tools, 50 the build, and 60 this
 # system can't run it (glibc older than 2.38, not enough space, no sandbox works, output folder).
+#
+# RecompLauncher (recomplauncher.json) unpacks this AppImage into the game's folder and runs it from there:
+#   --prepare --game PATH: its setup step. Builds without questions into source/dist/SSX3 here, portable
+#     (saves, settings and logs next to the game, as the Windows setup's), the build folder in
+#     $RECOMPLAUNCHER_DATA/cache; prints only "progress <0-1> <step>" lines, and the reason last when it
+#     fails. A finished build of this version isn't built again.
+#   --play [game options]: starts that game and stays until it has closed, also through an F1 restart.
 set -u
 APPDIR=${APPDIR:-$(dirname "$(readlink -f "$0")")}
-version=$(cat "$APPDIR/source/VERSION" 2>/dev/null || echo dev)
+version=$(cat "$APPDIR/port/VERSION" 2>/dev/null || echo dev)
 
 say() { printf '%s\n' "$*"; }
 fail() { printf '\n\033[31mERROR: %s\033[0m\n' "$1"; hold; exit "${2:-60}"; }
 # A window of its own when started without one (from the file manager): the build takes a while.
 # (SSX3_BUILDER_WINDOW=no: never, for scripts that run this.)
 hold() { [ "${SSX3_BUILDER_WINDOW:-}" = 1 ] && { echo; read -r -p "Press Enter to close this window. " _; }; }
-if [ ! -t 1 ] && [ -z "${SSX3_BUILDER_WINDOW:-}" ] && [ -n "${APPIMAGE:-}" ]; then
+
+# The game RecompLauncher plays (--prepare builds it here; the builder's own source is in port/)
+game_dir=$APPDIR/source/dist/SSX3
+if [ "${1:-}" = --play ]; then
+  shift
+  [ -x "$game_dir/ssx3" ] || { echo "SSX 3 isn't set up here yet: set it up again."; exit 10; }
+  game=$(readlink -f "$game_dir/ssx3")
+  "$game" "$@"
+  rc=$?
+  # The in-game restart (F1) starts a new game process and this one ends: stay until none is left.
+  while :; do
+    running=
+    for p in /proc/[0-9]*; do
+      [ "$(readlink "$p/exe" 2>/dev/null)" = "$game" ] && { running=1; break; }
+    done
+    [ -n "$running" ] || break
+    sleep 1
+  done
+  exit $rc
+fi
+
+case " $* " in *" --prepare "*) prepare=1 ;; *) prepare= ;; esac
+if [ -n "$prepare" ]; then
+  say() { :; }
+  fail() { printf '%s\n' "$1"; exit "${2:-60}"; }
+fi
+if [ -z "$prepare" ] && [ ! -t 1 ] && [ -z "${SSX3_BUILDER_WINDOW:-}" ] && [ -n "${APPIMAGE:-}" ]; then
   export SSX3_BUILDER_WINDOW=1
   for t in konsole gnome-terminal ptyxis kgx xfce4-terminal x-terminal-emulator xterm; do
     command -v "$t" >/dev/null || continue
@@ -39,12 +72,14 @@ iso= out= keep= sandbox=auto
 value() { [ $# -ge 2 ] || fail "$1 needs a value (see --help)" 60; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --iso) value "$@"; iso=$2; shift 2 ;;
+    --iso|--game) value "$@"; iso=$2; shift 2 ;;
+    --prepare) shift ;;
+    --accept-vs-license) shift ;;   # (the Windows setup's; RecompLauncher passes it there only)
     --out) value "$@"; out=$2; shift 2 ;;
     --keep-work) keep=1; shift ;;
     --sandbox) value "$@"; sandbox=$2; shift 2
       case $sandbox in auto|bwrap|proot) ;; *) fail "--sandbox: auto, bwrap or proot (not $sandbox)" 60 ;; esac ;;
-    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "Unknown option: $1 (see --help)" 60 ;;
   esac
 done
@@ -64,8 +99,19 @@ if [ -z "$glibc" ] || [ "$(printf '%s\n2.38\n' "$glibc" | sort -V | head -1)" !=
   fail "This system's C library (glibc ${glibc:-unknown}) is older than 2.38, which the game needs. A newer Linux (Ubuntu 24.04, Fedora 39, Debian 13, SteamOS 3.5 or newer) can build and run it." 60
 fi
 
-# Where SSX3.AppImage goes
-if [ -n "$out" ]; then
+# Where SSX3.AppImage goes (--prepare: the game's own folder)
+if [ -n "$prepare" ]; then
+  [ -n "$iso" ] || fail "No copy of SSX 3 given (--game)." 10
+  if [ "$(cat "$APPDIR/source/.ssx3-built" 2>/dev/null)" = "$version" ] && [ -x "$game_dir/ssx3" ]; then
+    echo "progress 1 Already built"
+    exit 0
+  fi
+  rm -f "$APPDIR/source/.ssx3-built"   # written again when this build has finished
+  mkdir -p "$game_dir" || fail "Can't make the game's folder $game_dir" 60
+  [ -f "$game_dir/portable.txt" ] ||
+    printf '%s\n' 'SSX 3 keeps its saves in the userdata folder here.' > "$game_dir/portable.txt"
+  out=$game_dir
+elif [ -n "$out" ]; then
   out=$(realpath -m "$out")
   [ -d "$out" ] && [ -w "$out" ] || fail "Can't write to the output folder: $out" 60
 elif [ -n "${APPIMAGE:-}" ] && [ -w "$(dirname "$APPIMAGE")" ]; then
@@ -91,6 +137,7 @@ say "  Disc: $iso"
 
 # Space: the build folder (the disc's files, the generated code, the build) and the game file
 base=${XDG_CACHE_HOME:-$HOME/.cache}/ssx3-builder
+[ -z "$prepare" ] || base=${RECOMPLAUNCHER_DATA:-$APPDIR/recompdata}/cache/ssx3-builder
 mkdir -p "$base" || fail "Can't make the build folder $base" 60
 free_gb() { df -P -BG "$1" | awk 'NR==2 {sub("G","",$4); print $4}'; }
 [ "$(free_gb "$base")" -ge 10 ] || fail "Not enough free space for the build: 10 GB needed in $base." 60
@@ -100,7 +147,7 @@ free_gb() { df -P -BG "$1" | awk 'NR==2 {sub("G","",$4); print $4}'; }
 work=$base/$version
 if [ ! -f "$work/.copied" ]; then
   rm -rf "$work"
-  mkdir -p "$work" && cp -a "$APPDIR/source" "$work/source" && touch "$work/.copied" ||
+  mkdir -p "$work" && cp -a "$APPDIR/port" "$work/source" && touch "$work/.copied" ||
     fail "Copying the source to $work failed." 60
 fi
 mkdir -p "$work/tmp"
@@ -150,10 +197,49 @@ host_bwrap=$(command -v bwrap 2>/dev/null)
 [ "${run_in[0]}" = proot_run ] &&
   say "  (This system doesn't allow bubblewrap, so proot is used: the build can take a little longer.)"
 
-# The build (the port's own Linux build script), then the game as one file
-"${run_in[@]}" bash scripts/build-ssx3-linux.sh --iso "$iso" --deps-zip "$zip" --no-menu 2>&1 | tee "$work/build.log"
+# --prepare: the build's steps and its ninja counts as RecompLauncher progress lines, as the Windows
+# setup's ("progress 0.420 Build the PC version")
+progress() {
+  LC_ALL=C awk '
+    function show(v, t) {
+      if (t == last && v < shown + 0.005) return
+      shown = v; last = t; printf "progress %.3f %s\n", v, t; fflush()
+    }
+    index($0, "==> ") {
+      if (index($0, "build tools")) show(0.02, "Check the build tools")
+      else if (index($0, "disc image")) show(0.04, "Check your disc")
+      else if (index($0, "build package")) show(0.08, "Get the build package")
+      else if (index($0, "files from your disc")) show(0.12, "Copy the game files")
+      else if (index($0, "Recompiling")) show(0.25, "Recompile the Xbox code")
+      else if (index($0, "Building the PC version")) { show(0.40, "Build the PC version"); building = 1 }
+      next
+    }
+    building && match($0, /^\[[0-9]+\/[0-9]+\]/) {
+      split(substr($0, 2, RLENGTH - 2), n, "/")
+      if (n[2] >= 20) show(0.40 + 0.55 * n[1] / n[2], "Build the PC version")
+    }'
+}
+show_build() { if [ -n "$prepare" ]; then progress; else cat; fi; }
+
+# The build (the port's own Linux build script), then the game as one file (--prepare: as a folder)
+"${run_in[@]}" bash scripts/build-ssx3-linux.sh --iso "$iso" --deps-zip "$zip" --no-menu 2>&1 | tee "$work/build.log" | show_build
 rc=${PIPESTATUS[0]}
+if [ "$rc" != 0 ] && [ -n "$prepare" ]; then
+  # (the build script's reason, its ERROR line, last: RecompLauncher shows it with the exit code)
+  why=$(grep -a 'ERROR: ' "$work/build.log" | tail -1 | tr -d '\033' | sed 's/.*ERROR: //; s/\[0m$//')
+  fail "${why:-The build stopped (exit $rc).} The full log: $work/build.log" "$rc"
+fi
 [ "$rc" = 0 ] || fail "The build stopped (exit $rc). Details: $work/build.log (the build folder is kept: run this again to go on)." "$rc"
+if [ -n "$prepare" ]; then
+  echo "progress 0.960 Put the game together"
+  "${run_in[@]}" bash scripts/appimage/make-game.sh --folder dist/SSX3 "$out" >> "$work/build.log" 2>&1 ||
+    fail "Putting the game together failed. The full log: $work/build.log" 50
+  cp -f "$work/build.log" "$base/build.log"
+  rm -rf "$work"
+  printf '%s\n' "$version" > "$APPDIR/source/.ssx3-built"
+  echo "progress 1 Done"
+  exit 0
+fi
 "${run_in[@]}" bash scripts/appimage/make-game.sh dist/SSX3 /runtime "$out/SSX3.AppImage" ||
   fail "Making SSX3.AppImage failed. Details above; the build folder is kept: $work" 50
 

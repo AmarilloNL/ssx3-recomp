@@ -172,6 +172,10 @@ On a system without FUSE (an AppImage then won't start), unpack it and run it fr
 `./ssx3-builder-x86_64.AppImage --appimage-extract`, then `squashfs-root/AppRun`.
 `--help` lists the builder's options. Each release has its own builder, which builds that version.
 
+**With [RecompLauncher](https://recomplauncher.com) on Linux:** it uses this builder. Pick your disc
+image there, and it builds SSX 3 offline in the game's folder and starts it from there; the saves,
+settings and logs stay in that folder too (`source/dist/SSX3`), as on Windows.
+
 ### 🎮 Steam Deck
 
 The same installer, from **Desktop Mode** (Konsole). SteamOS can't install the build tools, so the
