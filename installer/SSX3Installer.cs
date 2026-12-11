@@ -299,8 +299,8 @@ static class Install {
     }
     if (Sha256Of(file) != expected) {
       File.Delete(file);
-      throw new InvalidDataException("the downloaded " + SourceZipName + " isn't the one this ssx3-recomp.exe " +
-                                     AppVersion + " was built with. Download ssx3-recomp.exe again.");
+      throw new IOException("the downloaded " + SourceZipName + " isn't the one this ssx3-recomp.exe " +
+                            AppVersion + " was built with. Download ssx3-recomp.exe again.");
     }
     return file;
   }
