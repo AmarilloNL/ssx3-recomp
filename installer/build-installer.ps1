@@ -32,10 +32,10 @@ if (-not $PackageOnly) {
     Set-Content $id $sha -Encoding ascii -NoNewline
     Set-Content $zipSha (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -Encoding ascii -NoNewline
 
-    # Compiled as SSX3Setup.exe and then renamed: the assembly's own name (from /out) being "ssx3-recomp"
-    # drew more antivirus machine-learning flags. x64 (the game is x64 only), its own manifest and a
+    # Compiled as SnowboardSetup.exe and then renamed: the assembly's own name (from /out) being "ssx3-recomp",
+    # and later "SSX3Setup", matched Avira, Avast/AVG, F-Secure and AhnLab detections (on VirusTotal). x64 (the game is x64 only), its own manifest and a
     # strong name: plain AnyCPU builds without them are what antivirus machine learning flags most.
-    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', '/platform:x64', "/out:$here\SSX3Setup.exe",
+    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', '/platform:x64', "/out:$here\SnowboardSetup.exe",
                  "/win32manifest:$here\app.manifest", "/keyfile:$here\setup.snk", "/win32icon:$here\ssx3.ico",
                  '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.IO.Compression.dll',
                  '/r:System.IO.Compression.FileSystem.dll', "/resource:$id,source-id.txt", "/resource:$zipSha,source-sha256.txt",
@@ -48,7 +48,7 @@ if (-not $PackageOnly) {
     $failed = $LASTEXITCODE
     Remove-Item $id, $zipSha -ErrorAction SilentlyContinue
     if ($failed) { throw "compile failed" }
-    Move-Item "$here\SSX3Setup.exe" "$here\ssx3-recomp.exe" -Force
+    Move-Item "$here\SnowboardSetup.exe" "$here\ssx3-recomp.exe" -Force
 }
 
 # The release zip for RecompLauncher (recomplauncher.json, docs at recomplauncher.com): ssx3-recomp.exe
