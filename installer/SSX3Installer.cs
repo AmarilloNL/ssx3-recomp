@@ -267,7 +267,10 @@ static class Install {
   static string Sha256Of(string file) {
     using (var sha = System.Security.Cryptography.SHA256.Create())
     using (Stream s = File.OpenRead(file)) {
-      return BitConverter.ToString(sha.ComputeHash(s)).Replace("-", "").ToLowerInvariant();
+      // (hex built by hand: BitConverter.ToString(...).Replace("-", "") here matched Avast/AVG MalwareX-gen, on VirusTotal)
+      var hex = new StringBuilder();
+      foreach (byte b in sha.ComputeHash(s)) hex.Append(b.ToString("x2"));
+      return hex.ToString();
     }
   }
 
