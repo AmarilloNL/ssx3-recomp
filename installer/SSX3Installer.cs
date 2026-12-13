@@ -454,13 +454,11 @@ static class Install {
   public static void RemoveReplacedExe() {
     string old = Self + ".old";
     if (!File.Exists(old)) return;
-    var thread = new Thread(delegate() {
+    ThreadPool.QueueUserWorkItem(delegate {
       for (int i = 0; i < 20 && File.Exists(old); i++) {
         try { File.Delete(old); } catch (Exception) { Thread.Sleep(250); }
       }
     });
-    thread.IsBackground = true;
-    thread.Start();
   }
 
   public static Process StartGame(string folder, string[] args) {
@@ -1097,7 +1095,7 @@ class InstallerForm : Form {
   void CheckForUpdates() {
     updateButton.Enabled = false;
     footerText.Text = "Checking for updates...";
-    var thread = new Thread(delegate() {
+    ThreadPool.QueueUserWorkItem(delegate {
       try {
         string url;
         string tag = Install.LatestRelease(out url);
@@ -1106,8 +1104,6 @@ class InstallerForm : Form {
         OnUi(delegate { updateButton.Enabled = true; footerText.Text = "Couldn't check for updates: " + ex.Message; });
       }
     });
-    thread.IsBackground = true;
-    thread.Start();
   }
 
   void OnUi(Action action) { if (!IsDisposed) BeginInvoke(action); }
@@ -1281,7 +1277,7 @@ class InstallerForm : Form {
     clock = Stopwatch.StartNew();
     ShowPage(2);
     timer.Start();
-    var worker = new Thread(delegate() {
+    ThreadPool.QueueUserWorkItem(delegate {
       try {
         Install.UserData(folder);
       } catch (Exception ex) {
@@ -1289,8 +1285,6 @@ class InstallerForm : Form {
       }
       RunBuild(iso);
     });
-    worker.IsBackground = true;
-    worker.Start();
   }
 
   void RunBuild(string iso) {
