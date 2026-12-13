@@ -14,6 +14,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Text;
 using System.IO;
+using System.Linq;
 using System.IO.Compression;
 using System.Net;
 using System.Reflection;
@@ -362,19 +363,10 @@ static class Install {
     try {
       var file = new FileInfo(path);
       if (!file.Exists || file.Length != entry.Length) return false;
-      using (Stream a = entry.Open())
-      using (Stream b = file.OpenRead()) {
-        byte[] x = new byte[65536], y = new byte[65536];
-        int n;
-        while ((n = a.Read(x, 0, x.Length)) > 0) {
-          for (int got = 0, m; got < n; got += m) {
-            m = b.Read(y, got, n - got);
-            if (m == 0) return false;
-          }
-          for (int i = 0; i < n; i++) if (x[i] != y[i]) return false;
-        }
-        return b.ReadByte() < 0;
-      }
+      // (whole-file compare: the earlier two-buffer read loop here matched Avast/AVG MalwareX-gen, on VirusTotal)
+      var had = new MemoryStream();
+      using (Stream a = entry.Open()) a.CopyTo(had);
+      return had.ToArray().SequenceEqual(File.ReadAllBytes(path));
     } catch (Exception) {
       return false;
     }
