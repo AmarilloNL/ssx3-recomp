@@ -7,13 +7,16 @@
 # settings (ssx3.toml next to the game) are kept.
 #
 # Usage: bash ssx3-linux-installer.sh [--folder DIR] [--iso PATH] [--no-menu] [--portable]
-#   --folder: where the port goes (default ~/SSX3-PC; the game ends up in DIR/source/dist/SSX3).
+#   --folder: where the port goes (the game ends up in DIR/source/dist/SSX3). Without it a folder
+#   dialog asks (on a desktop; for an SD card on a Steam Deck, say), starting at the last folder
+#   chosen or ~/SSX3-PC; without a dialog it is that folder.
 #   The other options go to the build script (see the top of scripts/build-ssx3-linux.sh): without
 #   --iso it asks for your disc image with a file dialog.
 set -euo pipefail
 
 source_url=https://github.com/AmarilloNL/ssx3-recomp/archive/refs/heads/main.tar.gz
-folder="$HOME/SSX3-PC"
+remembered="${XDG_CONFIG_HOME:-$HOME/.config}/ssx3-recomp/folder"   # the last folder chosen, for updates
+folder=
 args=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -25,6 +28,46 @@ done
 for tool in curl tar; do
   command -v "$tool" >/dev/null || { echo "Please install $tool first, then run this again."; exit 1; }
 done
+
+if [ -z "$folder" ]; then
+  last=$(cat "$remembered" 2>/dev/null || true)
+  [ -n "$last" ] && [ -d "$last" ] || last="$HOME/SSX3-PC"
+  folder=$last
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    # the folder SSX 3 goes in; picking a drive or any other folder puts it in an SSX3-PC folder there
+    start=$last; [ -d "$start" ] || start=$HOME
+    title='Choose where SSX 3 goes (about 10 GB): it goes in an SSX3-PC folder there'
+    picked=
+    if command -v kdialog >/dev/null; then
+      picked=$(kdialog --title "$title" --getexistingdirectory "$start" 2>/dev/null) || { echo "No folder chosen."; exit 1; }
+    elif command -v zenity >/dev/null; then
+      picked=$(zenity --file-selection --directory --title="$title" --filename="$start/" 2>/dev/null) || { echo "No folder chosen."; exit 1; }
+    fi
+    if [ -n "$picked" ]; then
+      if [ "$(basename "$picked")" = SSX3-PC ] || [ -f "$picked/source/scripts/build-ssx3-linux.sh" ]; then
+        folder=$picked
+      else
+        folder="$picked/SSX3-PC"
+      fi
+    fi
+  fi
+fi
+mkdir -p "$folder" || { echo "Couldn't make the folder $folder."; exit 1; }
+folder=$(realpath "$folder")
+# The build makes Linux programs and links there: drives formatted for Windows (exFAT, NTFS, FAT32)
+# or mounted noexec can't hold them, so say so now rather than halfway through the build.
+probe="$folder/.ssx3-probe-$$"
+if ! { : > "$probe" && chmod 755 "$probe" && [ -x "$probe" ] && ln -s "$probe" "$probe.link"; } 2>/dev/null ||
+   findmnt -no OPTIONS --target "$folder" 2>/dev/null | grep -qw noexec; then
+  rm -f "$probe" "$probe.link"
+  echo "SSX 3 can't go in $folder: that drive can't hold Linux programs (it is formatted for Windows,"
+  echo "such as exFAT or NTFS, or mounted without permission to run programs). Choose a folder on your"
+  echo "Linux drive, or on an SD card formatted by SteamOS."
+  exit 1
+fi
+rm -f "$probe" "$probe.link"
+mkdir -p "$(dirname "$remembered")" && printf '%s\n' "$folder" > "$remembered" || true
+echo "==> Installing into $folder"
 
 source="$folder/source"
 mkdir -p "$source"

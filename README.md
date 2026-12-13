@@ -144,10 +144,14 @@ Download **`ssx3-linux-installer.sh`** from the [latest release](https://github.
 bash ssx3-linux-installer.sh
 ```
 
-It asks for your SSX 3 disc image, installs the build tools it needs with your package manager
-(pacman, apt or dnf; it asks for your password), recompiles the game on your PC (**10 to 30 minutes**
-the first time) and adds **SSX 3** to your app menu. The game goes in `~/SSX3-PC/source/dist/SSX3`
-(`--folder` puts it elsewhere); your saves in `~/.local/share/ssx3`. Run the installer again to update.
+It asks where SSX 3 should go (an `SSX3-PC` folder there; `~/SSX3-PC` if you just click OK, or an
+SD card on a Steam Deck) and for your SSX 3 disc image, installs the build tools it needs with your
+package manager (pacman, apt or dnf; it asks for your password), recompiles the game on your PC
+(**10 to 30 minutes** the first time) and adds **SSX 3** to your app menu. The game goes in
+`SSX3-PC/source/dist/SSX3` there (`--folder` chooses without the dialog); your saves in
+`~/.local/share/ssx3`. The drive must be a Linux one: an SD card formatted by SteamOS works, one
+formatted for Windows (exFAT, NTFS) doesn't, and the installer says so. Run the installer again to
+update: it offers the folder you chose last time.
 It needs SDL3, so a recent distribution: Arch and its relatives, Fedora 41, Ubuntu 25.04, Debian 13 or newer.
 
 ### 📦 Linux, offline (AppImage)
