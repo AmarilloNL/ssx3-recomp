@@ -36,6 +36,8 @@ void sub_000AC050_enter(void) { ssx3_hud_prompts(); }   /* Europe sub_000AC090 (
 /* money (Europe 0x003474B4, read by sub_0004DFB0); the cheat code check (Europe 0x0008E270); its
  * managers' pointer (Europe 0x00363DF0, made by sub_0004BD20) */
 const uint32_t ssx3_money = 0x00318754u;
+/* the stats a new game starts from (Europe 0x00368100, copied by sub_00055D20) */
+const uint32_t ssx3_stat_defaults = 0x003393A0u;
 extern void sub_0008E210(void);
 void (*const ssx3_cheat_check)(void) = sub_0008E210;
 /* the race start's rules for one player's rider (rider, player), called by sub_000139C0 (Europe 0x00013370, the same) */

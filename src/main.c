@@ -781,6 +781,14 @@ static DWORD WINAPI cheats_thread(LPVOID param)
                     if (st[k] < 55)
                         st[k] = 55;
             }
+            /* Select Character shows the new-game stats, not the records: the players' two sets of
+             * that table too (the third set is left alone) */
+            {
+                volatile uint8_t *d = (volatile uint8_t *)((uintptr_t)g_xbox_mem_offset + ssx3_stat_defaults);
+                for (k = 0; k < 2 * 10 * 7; k++)
+                    if (d[k] < 55)
+                        d[k] = 55;
+            }
         }
         /* All gear: each rider's item list (count at +0x750 of the record, then id u16, flags u8, u8
          * from +0x754); flag 0x02 is "bought" (a Lodge purchase sets it), held set on every item */

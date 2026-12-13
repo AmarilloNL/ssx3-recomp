@@ -48,6 +48,7 @@ extern const uint32_t ssx3_boot_movies;
  * (const char *code), al = 1 when it took one), and the pointer it makes its unlock managers behind
  * (0 until the game made them). */
 extern const uint32_t ssx3_money;
+extern const uint32_t ssx3_stat_defaults;
 extern void (*const ssx3_cheat_check)(void);
 extern const uint32_t ssx3_managers;
 void ssx3_cheats_tick(void);             /* on the game's thread (BlockOnTime): runs Unlock all */

@@ -37,6 +37,8 @@ void sub_000AC090_enter(void) { ssx3_hud_prompts(); }
 /* rider 0's money (read by sub_0004DFE0); the cheat code check (called by the cheat screen at 0x00091663);
  * its managers' pointer (made by sub_0004BD50) */
 const uint32_t ssx3_money = 0x003474B4u;
+/* the stats a new game starts from, 3 sets of 10 riders x 7 (sub_00055D80 copies them into the records) */
+const uint32_t ssx3_stat_defaults = 0x00368100u;
 extern void sub_0008E270(void);
 void (*const ssx3_cheat_check)(void) = sub_0008E270;
 /* the race start's rules for one player's rider (rider, player), called by sub_000139C0 */
