@@ -35,6 +35,14 @@ $Supported = @{
     '1ad088aae763854a54a3f61dc53b13b972debdd1' = 'SSX 3 (Europe) (En,Fr,De,Es), original Xbox'
     'f077e2884e4d72a7d1e06bcfe6075aebfe6e63ab' = 'SSX 3 (USA), original Xbox'
 }
+# The hashes above are of the media-patched default.xbe that xiso images carry (the disc check's jge made a
+# jmp). A full, unpatched disc dump (as Redump's) has the jge: one byte, patched here to the supported file.
+# SHA-1 -> file offset, the byte found there, the byte the supported release has. Only the copy in
+# dist\SSX3\game is changed, never the disc image, and only when the result is a supported release.
+$Repairable = @{
+    'ba876cc11ad38650eac9831b1c7f8c4dbf7c5ba9' = @(0x1740F3, 0x7D, 0xEB)   # Europe, full disc dump
+    '8906a2ab757a3941af9e6c90269017aedfe4e898' = @(0x17401B, 0x7D, 0xEB)   # USA, full disc dump
+}
 # The build package (no game code): xboxrecomp v0.18.0 with patches\xboxrecomp-v0.18.0-ssx3.patch,
 # SDL3 3.4.20 for Visual C++, and the Vulkan SDK 1.4.363's headers, vulkan-1.lib and glslang.
 $DepsPackage = 'deps-7'
@@ -340,6 +348,18 @@ if ((Test-Path -LiteralPath $xbe) -and $Supported.ContainsKey((Get-Sha1 $xbe))) 
     } else {
         Invoke-Python "$root\scripts\xdvdfs.py" extract $Iso $game
         if ($LASTEXITCODE -ne 0) { Fail "Your disc image couldn't be read. Check it is a complete original Xbox SSX 3 disc image." 12 }
+    }
+}
+$fix = $Repairable[(Get-Sha1 $xbe)]
+if ($fix) {
+    $bytes = [IO.File]::ReadAllBytes($xbe)
+    if ($bytes[$fix[0]] -eq $fix[1]) {
+        $bytes[$fix[0]] = $fix[2]
+        $sum = -join ([Security.Cryptography.SHA1]::Create().ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') })
+        if ($Supported.ContainsKey($sum)) {
+            [IO.File]::WriteAllBytes($xbe, $bytes)
+            Write-Host ("  applied the media patch (one byte, at 0x{0:X}) to this disc's default.xbe" -f $fix[0])
+        }
     }
 }
 $sha = Get-Sha1 $xbe

@@ -31,6 +31,13 @@ declare -A supported=(
   [1ad088aae763854a54a3f61dc53b13b972debdd1]='SSX 3 (Europe) (En,Fr,De,Es), original Xbox'
   [f077e2884e4d72a7d1e06bcfe6075aebfe6e63ab]='SSX 3 (USA), original Xbox'
 )
+# Full, unpatched disc dumps: the media patch (one byte) makes them the supported default.xbe, as in
+# build-ssx3.ps1's table: SHA-1 -> file offset, the byte found there, the byte the supported release has
+# (only the copy in dist/SSX3/game changes).
+declare -A repairable=(
+  [ba876cc11ad38650eac9831b1c7f8c4dbf7c5ba9]='0x1740F3 7d eb'   # Europe, full disc dump
+  [8906a2ab757a3941af9e6c90269017aedfe4e898]='0x17401B 7d eb'   # USA, full disc dump
+)
 # The build package (no game code), the same one build-ssx3.ps1 downloads: the toolkit with this
 # port's patch is what Linux takes from it; SDL3, Vulkan and glslang come from the system.
 deps_package=deps-7
@@ -254,6 +261,20 @@ else
   else
     "$py" "$root/scripts/xdvdfs.py" extract "$iso" "$game" ||
       fail "Your disc image couldn't be read. Check it is a complete original Xbox SSX 3 disc image." 12
+  fi
+fi
+fix=${repairable[$(sha1 "$xbe")]:-}
+if [ -n "$fix" ]; then
+  read -r off found orig <<< "$fix"
+  if [ "$(od -An -tx1 -j $((off)) -N1 "$xbe" | tr -d ' \n')" = "$found" ]; then
+    cp "$xbe" "$xbe.fix"
+    printf "\\x$orig" | dd of="$xbe.fix" bs=1 seek=$((off)) conv=notrunc status=none
+    if [ -n "${supported[$(sha1 "$xbe.fix")]:-}" ]; then
+      mv "$xbe.fix" "$xbe"
+      printf "  applied the media patch (one byte, at 0x%X) to this disc's default.xbe\n" $((off))
+    else
+      rm -f "$xbe.fix"
+    fi
   fi
 fi
 sum=$(sha1 "$xbe")

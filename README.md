@@ -118,6 +118,8 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 
 The setup recognises which one you have: pick your disc image and it builds that release.
 
+Full disc dumps (as Redump's, 7.3 GB, `default.xbe` SHA-1 `ba876cc11ad38650eac9831b1c7f8c4dbf7c5ba9` Europe, `8906a2ab757a3941af9e6c90269017aedfe4e898` USA) work too: their `default.xbe` lacks the one-byte media patch that xiso images carry, and the setup applies it in its copy of the game's files, never in your disc image.
+
 ## 📥 Installing
 
 | Step | |
