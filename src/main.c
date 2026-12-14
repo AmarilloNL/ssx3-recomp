@@ -101,6 +101,14 @@ extern ptrdiff_t g_xbox_mem_offset;
  */
 /* The release (Europe, USA) and its entry point: src/release/<release>.c (ssx3_release.h). */
 #include "ssx3_release.h"
+
+/* A game save's signature, as the game checks it (ssx3_ps2save.cpp): HMAC-SHA1 with the key this kernel's
+ * XCalcSignature ends up with, 16 zero bytes (XboxSignatureKey is zeros here). */
+void ssx3_ps2save_sign(const uint8_t *data, size_t n, uint8_t sig[20])
+{
+    static const UCHAR key[16];
+    xbox_XcHMAC(key, sizeof key, data, (ULONG)n, NULL, 0, sig);
+}
 #define YOUR_GAME_XBE_PATH      "game" SSX3_SEP "default.xbe"
 #define YOUR_GAME_DIR            "game"
 
@@ -1495,6 +1503,7 @@ static int ssx3_main(void)
          * just the saves. */
         extern void xbox_path_init(const char *game_dir, const char *save_dir);
         extern void ssx3_hdtex_init(const char *user_dir);
+        extern void ssx3_ps2save_import(const char *user_dir, const char *game_dir);
         char dir[MAX_PATH * 3];
         const char *user = getenv("SSX3_USER_DIR");
         int have = 0;
@@ -1512,6 +1521,8 @@ static int ssx3_main(void)
         xbox_path_init(YOUR_GAME_DIR, have ? dir : NULL);
         if (have)
             ssx3_hdtex_init(dir);   /* HD texture packs in <saves>\textures */
+        if (have)
+            ssx3_ps2save_import(dir, YOUR_GAME_DIR);   /* PS2 saves in <saves>\ps2-saves */
     }
 
     /* Step 5: Initialize kernel bridge (thunk table in Xbox memory) */

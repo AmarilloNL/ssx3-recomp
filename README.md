@@ -17,7 +17,7 @@
 </div>
 
 > [!NOTE]
-> **Version 1.3.4, now also for Linux and Steam Deck.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.4.0: bring your PS2 career along, and PlayStation controllers on Windows.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!WARNING]
@@ -39,7 +39,8 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🚀 **Smooth on fast screens** | Frame interpolation (beta) for 100 Hz and faster screens: a frame drawn between each two the game makes (F1 > Display). |
 | 🖥️ **Sharper picture** | Render at 1x to 4x the original 640 x 480, with FXAA, SMAA or MSAA and up to 16x texture filtering. |
 | 📐 **16:9 widescreen** | The game's own widescreen mode. Menus are stretched, as on a widescreen TV; movies stay 4:3. |
-| 🎮 **Controllers and keyboard** | Controllers with vibration, and the keyboard (its layout is in the settings menu). Two-player split screen with two controllers, or one controller and the keyboard (F1 > Controls > Keyboard: player 2). Button layouts in F1 > Controls: Xbox, PS2 and Custom, each one yours to change. The game's own Default or Pro layout per player is kept between starts. |
+| 🎮 **Controllers and keyboard** | Controllers with vibration (Xbox, PlayStation, Switch and more), and the keyboard (its layout is in the settings menu). Two-player split screen with two controllers, or one controller and the keyboard (F1 > Controls > Keyboard: player 2). Button layouts in F1 > Controls: Xbox, PS2 and Custom, each one yours to change. The game's own Default or Pro layout per player is kept between starts. |
+| 💾 **PS2 saves** | Your SSX 3 career from the PS2 release, from a PCSX2 memory card: see [Saves and settings](#-saves-and-settings). |
 | 🖼️ **HD texture packs** | Put a pack in `userdata\textures` and the game draws its pictures instead of its own, PCSX2 packs of the PS2 release included. F1 can save the game's textures for making one. |
 | 🧪 **Cheats** | F1 > Cheats: unlimited boost, max uber and super uber, max stats, all gear, infinite money, unlock all, no knockdowns, head start, fast recovery and Super AI. |
 | 🔊 **Sound** | The game's 5.1 mix, down to stereo on both speakers. |
@@ -55,6 +56,11 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 **Being worked on**
 
 - [ ] Frame interpolation out of beta: the rider select flashing
+
+**Done in 1.4.0**
+
+- [x] PS2 saves: your career from the PS2 release, from a PCSX2 memory card ([#14](https://github.com/AmarilloNL/ssx3-recomp/issues/14))
+- [x] DualSense, DualShock 4 and Switch Pro controllers on Windows ([#13](https://github.com/AmarilloNL/ssx3-recomp/issues/13))
 
 **Done in 1.3.5**
 
@@ -244,6 +250,13 @@ Both stay in the install folder: saves in `source\dist\SSX3\userdata`, settings 
 `source\dist\SSX3\ssx3.toml`. On Linux the settings are there too and the saves are in
 `~/.local/share/ssx3` (HD texture packs then go in `~/.local/share/ssx3/textures`). With
 `SSX3.AppImage` the settings are in `~/.local/share/ssx3/appimage`.
+
+**Your PS2 career:** put a PCSX2 memory card (`Mcd001.ps2`), or the save itself from a PCSX2 folder
+memory card (the `BASLUS-20772-GAM0001` file, or that whole folder), in the `ps2-saves` folder next to
+the saves (`source\dist\SSX3\userdata\ps2-saves`; on Linux `~/.local/share/ssx3/ps2-saves`). The next
+start adds every SSX 3 game save on it to the game's saves, under the name it had on the PS2, and moves
+the file into `ps2-saves\imported`. Load it from **Options > Save/Load > Load game**. Use a copy of your
+memory card, not the one PCSX2 is using.
 
 ## 🗑️ Uninstalling
 

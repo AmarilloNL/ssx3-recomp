@@ -72,6 +72,7 @@ set(GAME_SOURCES
     src/ssx3_host.c
     src/ssx3_menu.cpp
     src/ssx3_hdtex.cpp
+    src/ssx3_ps2save.cpp
     # Add game-specific sources here, e.g.:
     # src/asset_loader.c
     # src/custom_renderer.c
