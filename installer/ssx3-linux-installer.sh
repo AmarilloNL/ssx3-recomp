@@ -14,6 +14,22 @@
 #   --iso it asks for your disc image with a file dialog.
 set -euo pipefail
 
+# A window of its own when started without one (double-clicked in the file manager): the build takes a
+# while and its progress and errors are shown there. (SSX3_INSTALLER_WINDOW=no: never.)
+if [ ! -t 1 ] && [ -z "${SSX3_INSTALLER_WINDOW:-}" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+  export SSX3_INSTALLER_WINDOW=1
+  run=(bash -c 'bash "$0" "$@"; echo; read -r -p "Press Enter to close this window. " _' "$(realpath "$0")" "$@")
+  for t in konsole gnome-terminal ptyxis kgx xfce4-terminal x-terminal-emulator xterm; do
+    command -v "$t" >/dev/null || continue
+    case $t in
+      gnome-terminal|ptyxis|kgx) exec "$t" -- "${run[@]}" ;;
+      xfce4-terminal) exec "$t" -x "${run[@]}" ;;
+      *) exec "$t" -e "${run[@]}" ;;
+    esac
+  done
+  unset SSX3_INSTALLER_WINDOW
+fi
+
 source_url=https://github.com/AmarilloNL/ssx3-recomp/archive/refs/heads/main.tar.gz
 remembered="${XDG_CONFIG_HOME:-$HOME/.config}/ssx3-recomp/folder"   # the last folder chosen, for updates
 folder=

@@ -144,7 +144,7 @@ sets SSX 3 up, keeps it up to date and shows the game's settings on its page.
 
 ### 🐧 Linux
 
-Download **`ssx3-linux-installer.sh`** from the [latest release](https://github.com/AmarilloNL/ssx3-recomp/releases/latest) and run it:
+Download **`ssx3-linux-installer.sh`** from the [latest release](https://github.com/AmarilloNL/ssx3-recomp/releases/latest) and run it (or double-click it: it opens a terminal window of its own):
 
 ```bash
 bash ssx3-linux-installer.sh
