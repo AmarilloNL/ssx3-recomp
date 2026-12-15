@@ -410,6 +410,15 @@ void ssx3_movie_present(void)
  * puts the lock off again, before the loop reads it. SSX3_FPS30=1 keeps the original drops.
  * (It sat on a getter of that byte, sub_000A62F0, which nothing calls: the loop reads the byte
  * itself, and the game kept dropping to 30 for 20 seconds at a time.) */
+/* Race frames so far (ssx3_menu.cpp: they show wider than 16:9): the race update's check (sub_000CBB10)
+ * says 1 while the race runs; not before the start (the event's panel) nor while paused (the pause menu
+ * shows as the other menus). */
+volatile long g_ssx3_race_frames;
+void ssx3_race_running(void)
+{
+    if ((g_eax & 0xFFu) == 1)
+        g_ssx3_race_frames++;
+}
 void ssx3_half_rate(void)
 {
     static int keep30 = -1, said;
@@ -449,4 +458,33 @@ void ssx3_trace_open(const char *xbox_path)
     }
     fprintf(stderr, "\n");
     fflush(stderr);
+}
+
+/* Wider than 16:9 (F1 > Aspect ratio, "Fit the screen"): the game's screen mode (sub_001E7270, thiscall
+ * (mode): 0 4:3, 1 letterbox, 2 widescreen) puts the 3D view's horizontal factor at this+0x16CC, 0.75 for
+ * 16:9; its projection (sub_001EAB40) takes the viewport's aspect divided by it, and its culling the
+ * projection, each frame. In a race, (4/3) / aspect widens the view to the screen's aspect (Hor+); the rest
+ * keeps 0.75 and shows at 16:9 (ssx3_menu.cpp). 4:3 and 16:9 keep the game's own values. */
+double xbox_video_aspect(void);
+static uint32_t s_screen_mode_this, s_screen_mode;
+void ssx3_screen_mode_enter(void)
+{
+    s_screen_mode_this = g_ecx;
+    s_screen_mode = SSX3_MEM32(g_esp + 4);
+}
+static volatile int s_screen_race;
+void ssx3_screen_mode(void)
+{
+    ssx3_screen_view(s_screen_race);
+}
+/* race: the 3D view at the screen's aspect, else at 16:9 (per flip, ssx3_menu.cpp) */
+void ssx3_screen_view(int race)
+{
+    double aspect = xbox_video_aspect();
+    float f;
+    s_screen_race = race;
+    if (s_screen_mode != 2 || !s_screen_mode_this || aspect < 16.0 / 9.0 + 0.01)
+        return;
+    f = (float)(race ? 4.0 / 3.0 / aspect : 0.75);
+    memcpy((void *)((uintptr_t)g_xbox_mem_offset + s_screen_mode_this + 0x16CCu), &f, 4);
 }

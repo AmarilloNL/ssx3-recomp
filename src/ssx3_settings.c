@@ -25,7 +25,7 @@ static const struct {
     { "anisotropy",   &g_ssx3_settings.anisotropy,   1, 16 },
     { "fps_counter",  &g_ssx3_settings.fps_counter,  0, 3 },
     { "vsync",        &g_ssx3_settings.vsync,        0, 1 },
-    { "widescreen",   &g_ssx3_settings.widescreen,   0, 1 },
+    { "widescreen",   &g_ssx3_settings.widescreen,   0, 2 },
     { "interpolation", &g_ssx3_settings.interpolation, 0, 1 },
     { "cheat_unlimited_boost", &g_ssx3_settings.cheat_boost, 0, 1 },
     { "cheat_no_knockdowns", &g_ssx3_settings.cheat_no_knockdowns, 0, 1 },
@@ -196,10 +196,12 @@ void ssx3_settings_apply(int at_startup)
             ssx3_setenv("RECOMP_INTERP", "1");
         /* Widescreen as the console's dashboard setting: the game draws its
          * 3D view for 16:9 and the window is 16:9. Menus and the HUD are 4:3
-         * art, stretched as on a widescreen TV; movies are pillarboxed. */
+         * art, stretched as on a widescreen TV; movies are pillarboxed.
+         * 2: the screen's own aspect (ultrawide), the 3D view widened to it
+         * (ssx3_screen_mode). */
         if (s->widescreen && !getenv("RECOMP_VIDEO_WIDESCREEN") && !getenv("RECOMP_WIDESCREEN")) {
             ssx3_setenv("RECOMP_VIDEO_WIDESCREEN", "1");
-            ssx3_setenv("RECOMP_WIDESCREEN", "16:9");
+            ssx3_setenv("RECOMP_WIDESCREEN", s->widescreen == 2 ? "screen" : "16:9");
         }
         if (s->win_w > 0 && s->win_h > 0)
             nv2a_vk_set_window_rect(s->win_x, s->win_y, s->win_w, s->win_h);

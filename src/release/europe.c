@@ -45,3 +45,11 @@ void (*const ssx3_cheat_check)(void) = sub_0008E270;
 void sub_00013370_enter(void) { ssx3_rider_rules(); }
 
 const uint32_t ssx3_managers = 0x00363DF0u;
+
+/* the race update's check (al = 1 while the race runs: not before the start, nor paused; called by sub_000CC8F0) */
+extern void sub_000CBB10_gen(void);
+void sub_000CBB10(void) { sub_000CBB10_gen(); ssx3_race_running(); }
+
+/* the 3D view's screen mode (thiscall (mode): 0 4:3, 1 letterbox, 2 widescreen); its projection: sub_001EAB40 */
+extern void sub_001E7270_gen(void);
+void sub_001E7270(void) { ssx3_screen_mode_enter(); sub_001E7270_gen(); ssx3_screen_mode(); }

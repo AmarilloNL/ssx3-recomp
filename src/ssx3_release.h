@@ -55,4 +55,10 @@ void ssx3_cheats_tick(void);             /* on the game's thread (BlockOnTime): 
 void ssx3_rider_rules(void);             /* the race start's rules for a player's rider, at its entry */
 extern volatile uint32_t g_ssx3_rider1, g_ssx3_rider1_vt;   /* player 1's rider, its vtable then */
 
+void ssx3_race_running(void);           /* after the race update's check (al: 1 the race runs) */
+/* The 3D view's screen mode, around the game's: wider than 16:9, its horizontal factor follows the aspect. */
+void ssx3_screen_mode_enter(void);
+void ssx3_screen_mode(void);
+void ssx3_screen_view(int race);   /* per flip: a race frame or not */
+
 #endif

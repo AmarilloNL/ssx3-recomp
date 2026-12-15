@@ -1290,7 +1290,7 @@ index b23dcb9..a68b10c 100644
          char remainder_posix[MAX_PATH];
          snprintf(remainder_posix, sizeof(remainder_posix), "%s", remainder);
 diff --git a/src/kernel/kernel_xbox.c b/src/kernel/kernel_xbox.c
-index 41d8c21..9b027dc 100644
+index 41d8c21..7e59097 100644
 --- a/src/kernel/kernel_xbox.c
 +++ b/src/kernel/kernel_xbox.c
 @@ -10,6 +10,7 @@
@@ -1301,7 +1301,7 @@ index 41d8c21..9b027dc 100644
  #include <stdlib.h>
  #include <string.h>
  #include <time.h>
-@@ -213,6 +214,100 @@ static void tz_init(void)
+@@ -213,6 +214,116 @@ static void tz_init(void)
  #endif
  }
  
@@ -1324,11 +1324,13 @@ index 41d8c21..9b027dc 100644
 + * a fixed 64:27 left a few columns of black bars on them. The back end tells
 + * the display's ratio before its window opens (xbox_video_aspect_fit); a ratio
 + * in XBOX_ASPECT_21_MIN..MAX replaces 64:27, any other (a 16:9 desktop) keeps
-+ * it. RECOMP_DISPLAY_RATIO=<w>x<h> or <ratio> stands in for the display (tests). */
++ * it. RECOMP_DISPLAY_RATIO=<w>x<h> or <ratio> stands in for the display (tests).
++ * "screen" = the display's ratio, whatever it is from 16:9 up (32:9 too, up to
++ * 4:1); a narrower display gets 16:9. */
 +#define XBOX_ASPECT_21_MIN 2.30
 +#define XBOX_ASPECT_21_MAX 2.42
 +static double s_video_aspect = 0.0;
-+static int s_video_aspect_21;                     /* 21:9 chosen: the ratio may follow the display */
++static int s_video_aspect_21;                     /* 21:9 (1) or screen (2) chosen: the ratio may follow the display */
 +void xbox_video_aspect_fit(double display_ratio);
 +
 +double xbox_video_aspect(void)
@@ -1339,9 +1341,9 @@ index 41d8c21..9b027dc 100644
 +            s_video_aspect = 4.0 / 3.0;
 +        else if (!strcmp(e, "16:10"))
 +            s_video_aspect = 16.0 / 10.0;
-+        else if (!strcmp(e, "21:9")) {
-+            s_video_aspect = 64.0 / 27.0;
-+            s_video_aspect_21 = 1;
++        else if (!strcmp(e, "21:9") || !strcmp(e, "screen")) {
++            s_video_aspect_21 = e[0] == 's' ? 2 : 1;
++            s_video_aspect = s_video_aspect_21 == 2 ? 16.0 / 9.0 : 64.0 / 27.0;
 +            if ((e = getenv("RECOMP_DISPLAY_RATIO")) != NULL && *e) {
 +                double w = strtod(e, NULL), h = 1.0;
 +                const char *x = strpbrk(e, "xX:");
@@ -1363,6 +1365,12 @@ index 41d8c21..9b027dc 100644
 +    if (!s_video_aspect_21 || fitted)
 +        return;                                   /* the first call wins: RECOMP_DISPLAY_RATIO, then the display */
 +    fitted = 1;
++    if (s_video_aspect_21 == 2) {
++        if (display_ratio > 16.0 / 9.0 + 0.01)
++            s_video_aspect = display_ratio < 4.0 ? display_ratio : 4.0;
++        fprintf(stderr, "  [video] screen = %.4f (display %.4f)\n", s_video_aspect, display_ratio);
++        return;
++    }
 +    if (display_ratio >= XBOX_ASPECT_21_MIN && display_ratio <= XBOX_ASPECT_21_MAX) {
 +        s_video_aspect = display_ratio;
 +        fprintf(stderr, "  [video] 21:9 = the display's %.4f (64:27 = 2.3704)\n", display_ratio);
@@ -1384,7 +1392,15 @@ index 41d8c21..9b027dc 100644
 +
 +void xbox_SetPresentWide(int wide)
 +{
-+    s_present_wide = wide ? 1 : 0;
++    s_present_wide = wide == 2 ? 2 : wide ? 1 : 0;
++}
++
++/* The aspect a wide frame is shown at: the gameplay aspect, or 16:9 for a
++ * frame the port marked 2 (its menus, when the gameplay aspect is wider). */
++double xbox_present_aspect(void)
++{
++    double a = xbox_video_aspect();
++    return s_present_wide == 2 && a > 16.0 / 9.0 ? 16.0 / 9.0 : a;
 +}
 +
 +int xbox_present_wide(void)
@@ -1403,10 +1419,10 @@ index 41d8c21..9b027dc 100644
      ULONG ValueIndex, PULONG Type, PVOID Value, ULONG ValueLength, PULONG ResultLength)
  {
 diff --git a/src/kernel/nv2a_backend.h b/src/kernel/nv2a_backend.h
-index 87788ed..fd64717 100644
+index 87788ed..54840c9 100644
 --- a/src/kernel/nv2a_backend.h
 +++ b/src/kernel/nv2a_backend.h
-@@ -29,6 +29,24 @@
+@@ -29,6 +29,27 @@
  
  #include <stdint.h>
  
@@ -1424,14 +1440,17 @@ index 87788ed..fd64717 100644
 +/* Whether this frame is shown at 16:9: widescreen on and the port has not
 + * marked the frame as 4:3 (menus of a title without native 16:9). */
 +int xbox_present_wide(void);
++/* wide: 0 a 4:3 frame, 1 the gameplay aspect, 2 16:9 (menus of a title whose
++ * gameplay is shown wider, xbox_present_aspect) */
 +void xbox_SetPresentWide(int wide);
++double xbox_present_aspect(void);
 +/* The port's mark alone: 1 16:9, 0 4:3, -1 never marked. */
 +int xbox_present_wide_mark(void);
 +
  /* The colour surface being drawn into, in real (anti-aliased) pixels.
   * aa_sx/aa_sy give the anti-aliasing factor, so width/aa_sx is the logical
   * size the title thinks it renders at (e.g. 640x480). */
-@@ -38,6 +56,7 @@ typedef struct {
+@@ -38,6 +59,7 @@ typedef struct {
      uint32_t pitch;             /* bytes per row */
      uint32_t bytes_per_pixel;   /* 2 or 4 */
      uint32_t aa_sx, aa_sy;      /* 1 or 2 each */
@@ -1439,7 +1458,7 @@ index 87788ed..fd64717 100644
  } Nv2aSurface;
  
  /* A texture as the title programmed it. uv in Nv2aVertex are in texels. */
-@@ -89,6 +108,81 @@ typedef struct {
+@@ -89,6 +111,81 @@ typedef struct {
      const Nv2aRenderState *state;
  } Nv2aBatch;
  
@@ -1521,7 +1540,7 @@ index 87788ed..fd64717 100644
  typedef struct {
      /* flags: CLEAR_SURFACE bits (Z 0x1, stencil 0x2, colour 0xF0).
       * zstencil: SET_ZSTENCIL_CLEAR_VALUE (depth in the top 24 bits for Z24S8). */
-@@ -96,8 +190,22 @@ typedef struct {
+@@ -96,8 +193,22 @@ typedef struct {
                    uint32_t flags, uint32_t argb, uint32_t zstencil);
      void (*draw)(const Nv2aSurface *s, const Nv2aBatch *b);
      void (*flip)(void);
@@ -4213,10 +4232,10 @@ index 0000000..46efe4f
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..81250e3
+index 0000000..1788dcf
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,9371 @@
+@@ -0,0 +1,9382 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -9247,7 +9266,7 @@ index 0000000..81250e3
 + * own): every squashed draw takes the centre - for a title's full-screen 2D
 + * screens drawn with the HUD program, which stay together; 1 (default) = the
 + * edge anchors above. */
-+static volatile uint32_t s_sq_prog;
++static volatile uint32_t s_sq_prog, s_sq_prog2;   /* the HUD program, and a title's second one */
 +static volatile float    s_sq_k;
 +static volatile int      s_sq_edges = 1;
 +static int   s_sq_on;                   /* this draw: squash attribute 0's x */
@@ -9257,6 +9276,11 @@ index 0000000..81250e3
 +{
 +    s_sq_prog = program_hash;
 +    s_sq_k = k > 1.001 ? (float)k : 0.0f;
++}
++
++void nv2a_vk_set_hud_squash_also(uint32_t program_hash)
++{
++    s_sq_prog2 = program_hash;
 +}
 +
 +void nv2a_vk_set_hud_squash_edges(int on)
@@ -9300,16 +9324,22 @@ index 0000000..81250e3
 +{
 +    float k = s_sq_k, x0 = 1e30f, x1 = -1e30f, x;
 +    uint32_t v;
-+    if (!(k > 1.0f) || !s_sq_prog || !b->vertex_count || vp_hash(b) != s_sq_prog)
++    if (!(k > 1.0f) || !s_sq_prog || !b->vertex_count)
 +        return 0;
++    {
++        uint32_t h = vp_hash(b);
++        if (h != s_sq_prog && (!s_sq_prog2 || h != s_sq_prog2))
++            return 0;
++    }
 +    for (v = 0; v < b->vertex_count; v++) {
 +        if (!pos_x(b, v, &x))
 +            return 0;
 +        if (x < x0) x0 = x;
 +        if (x > x1) x1 = x;
 +    }
-+    if (x0 < -1.0f || x1 > 641.0f || x1 - x0 > 384.0f)
-+        return 0;                        /* full-screen passes and the like stay */
++    if (x0 < -1.0f || x1 > 641.0f || x1 - x0 > (s_sq_edges ? 384.0f : 630.0f))
++        return 0;                        /* full-screen passes and the like stay (centre only: all
++                                          * 2D moves together, so only full-width draws must stay) */
 +    {
 +        /* by the box's centre: the left quarter -> the left edge (the SPECIAL
 +         * bar, 39..199, centre 119), the right quarter -> the right edge, else
@@ -12596,7 +12626,7 @@ index 0000000..81250e3
 +    lw = (float)s->w / (float)s->aa_sx; lh = (float)s->h / (float)s->aa_sy;
 +    ww = (float)s_sc_extent.width; wh = (float)s_sc_extent.height;
 +    if ((xbox_present_wide() || (xbox_video_widescreen() && stretch_43())) && lw < lh * 1.5f)
-+        lw = lh * (float)xbox_video_aspect();
++        lw = lh * (float)xbox_present_aspect();
 +    scale = ww / lw < wh / lh ? ww / lw : wh / lh;
 +    dw = (int)(lw * scale); dh = (int)(lh * scale);
 +    dx = ((int)ww - dw) / 2; dy = ((int)wh - dh) / 2;
@@ -13017,7 +13047,7 @@ index 0000000..81250e3
 +                 * pillarboxed. */
 +                if (!s_boot_on                     /* the boot video keeps its own aspect */
 +                    && (xbox_present_wide() || (xbox_video_widescreen() && stretch_43())) && lw < lh * 1.5f)
-+                    lw = lh * (float)xbox_video_aspect();
++                    lw = lh * (float)xbox_present_aspect();
 +                scale = ww / lw < wh / lh ? ww / lw : wh / lh;
 +                dw = (int)(lw * scale); dh = (int)(lh * scale);
 +                dx = ((int)ww - dw) / 2; dy = ((int)wh - dh) / 2;
@@ -13590,10 +13620,10 @@ index 0000000..81250e3
 +}
 diff --git a/src/nv2a_vk/nv2a_vk.h b/src/nv2a_vk/nv2a_vk.h
 new file mode 100644
-index 0000000..94735c3
+index 0000000..8ee00c9
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.h
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,232 @@
 +/* nv2a_vk.h -- Vulkan renderer for the pushbuffer executor (see nv2a_vk.c). */
 +#ifndef NV2A_VK_H
 +#define NV2A_VK_H
@@ -13675,9 +13705,13 @@ index 0000000..94735c3
 + * (aspect / (4/3)) around the left edge, the centre or the right edge. Any
 + * thread; per frame. k <= 1 or hash 0: off. */
 +void nv2a_vk_set_hud_squash(uint32_t program_hash, double k);
++/* A second program squashed the same way (0: none), e.g. the title's
++ * untextured 2D (panel frames, meter marks). */
++void nv2a_vk_set_hud_squash_also(uint32_t program_hash);
 +/* 1 (default): squashed draws anchor by quarters (left edge / centre / right
 + * edge); 0: all at the centre - for full-screen 2D screens the title draws
-+ * with its HUD program (menus over gameplay, name entry), kept together. */
++ * with its HUD program (menus over gameplay, name entry), kept together; then
++ * any draw narrower than the full width is squashed (panels with their text). */
 +void nv2a_vk_set_hud_squash_edges(int on);
 +/* Display gamma (THPS 2X v1.2.2): the title's
 + * gamma ramp (Xbox D3D SetGammaRamp -> the DAC palette; the port passes the

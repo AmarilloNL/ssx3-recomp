@@ -44,3 +44,10 @@ void (*const ssx3_cheat_check)(void) = sub_0008E210;
 void sub_00013370_enter(void) { ssx3_rider_rules(); }
 
 const uint32_t ssx3_managers = 0x00335090u;
+
+extern void sub_000CBD70_gen(void);
+void sub_000CBD70(void) { sub_000CBD70_gen(); ssx3_race_running(); }   /* Europe sub_000CBB10 (the same call in the race update) */
+
+/* the 3D view's screen mode (thiscall (mode): 0 4:3, 1 letterbox, 2 widescreen) */
+extern void sub_001B9D20_gen(void);
+void sub_001B9D20(void) { ssx3_screen_mode_enter(); sub_001B9D20_gen(); ssx3_screen_mode(); }   /* Europe sub_001E7270 (port-addresses.py) */

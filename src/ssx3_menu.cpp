@@ -33,6 +33,9 @@ void xbox_InputSetBlocked(int blocked);
 void xbox_InputKeysClear(void);
 void xbox_SetPresentWide(int wide);
 extern volatile long g_ssx3_movie_frames;   // recomp_manual.c
+extern volatile long g_ssx3_race_frames;    // recomp_manual.c
+void ssx3_screen_view(int race);
+double xbox_video_aspect(void);
 extern volatile long g_ssx3_snap_req;       // main.c: SSX3_SNAP=1, F9 saves the game's memory
 
 // The menu's font, compiled in (CMakeLists.txt, from third_party/fonts).
@@ -50,7 +53,7 @@ struct Choice {
 const Choice kDisplayModes[] = {{"Windowed", NV2A_VK_DISPLAY_WINDOWED},
                                 {"Borderless fullscreen", NV2A_VK_DISPLAY_BORDERLESS},
                                 {"Fullscreen (exclusive)", NV2A_VK_DISPLAY_FULLSCREEN}};
-const Choice kAspect[] = {{"4:3  (original)", 0}, {"16:9  widescreen", 1}};
+const Choice kAspect[] = {{"4:3  (original)", 0}, {"16:9  widescreen", 1}, {"Fit the screen  (ultrawide)", 2}};
 const Choice kFpsCounter[] = {{"Off", NV2A_VK_HUD_OFF},
                               {"Frame rate", NV2A_VK_HUD_FPS},
                               {"Frame rate + frame time", NV2A_VK_HUD_BOTH},
@@ -185,7 +188,8 @@ const Tab *Tabs(int *n) {
          {Pick("Display mode", "Borderless fills the screen without changing its mode.", &S().display_mode,
                kDisplayModes),
           Pick("Aspect ratio",
-               "16:9 draws the slopes wide, as on a widescreen TV (menus are stretched). Movies stay 4:3. "
+               "16:9 draws the slopes wide, as on a widescreen TV (menus are stretched). Fit the screen "
+               "widens the view to your screen's shape, 21:9 and 32:9 too. Movies stay 4:3. "
                "Applies after a restart.",
                &S().widescreen, kAspect),
           Pick("VSync", "Waits for the screen's refresh: no tearing. Applies after a restart.", &S().vsync, kOffOn),
@@ -1095,7 +1099,26 @@ void OverlayDraw(void *cmd, void *view, uint32_t width, uint32_t height) {
     long movies = g_ssx3_movie_frames;
     flips_since_movie = movies != movie_seen ? 0 : flips_since_movie + (flips_since_movie < 1000);
     movie_seen = movies;
-    xbox_SetPresentWide(flips_since_movie > 8 ? 1 : 0);
+    // Wider than 16:9 (Fit the screen): race frames fill the screen, the rest (menus, loading screens)
+    // shows at 16:9 as with that setting. A race frame: the race ran in the last 8 flips (not paused).
+    static long race_seen;
+    static int flips_since_race = 1000;
+    long races = g_ssx3_race_frames;
+    flips_since_race = races != race_seen ? 0 : flips_since_race + (flips_since_race < 1000);
+    race_seen = races;
+    bool race = flips_since_race <= 8, wider = xbox_video_aspect() > 16.0 / 9.0 + 0.01;
+    xbox_SetPresentWide(flips_since_movie <= 8 ? 0 : wider && !race ? 2 : 1);
+    ssx3_screen_view(race);
+    // The race HUD (the game's two 2D programs, textured and flat, in 640x480 units) at 16:9 in the
+    // middle instead of stretched across: every HUD draw pressed toward the centre alike, so panels keep
+    // their text.
+    static bool squash_mode;
+    if (!squash_mode) {
+        squash_mode = true;
+        nv2a_vk_set_hud_squash_edges(0);
+        nv2a_vk_set_hud_squash_also(0xBAED9488u);
+    }
+    nv2a_vk_set_hud_squash(race && wider ? 0x337A8238u : 0u, xbox_video_aspect() * 9.0 / 16.0);
     if (!g_ready) return;
     SaveWindowRect();
     PollChord();

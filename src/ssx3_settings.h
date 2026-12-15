@@ -14,7 +14,7 @@ typedef struct {
     int anisotropy;     /* 1 (off), 2, 4, 8, 16 */
     int fps_counter;    /* NV2A_VK_HUD_*: off, fps, fps + ms, ms */
     int vsync;          /* 1 on; read when the window opens (restart) */
-    int widescreen;     /* 1: 16:9, the console's widescreen setting (restart) */
+    int widescreen;     /* 1: 16:9, the console's widescreen setting; 2: the screen's aspect (restart) */
     int interpolation;  /* 1: a frame drawn between each two, for 100 Hz+ screens (restart) */
     int cheat_boost;    /* 1: the game's own "Unlimited boost" rule held on (F1 > Cheats) */
     int cheat_no_knockdowns, cheat_super_ai, cheat_fast_recovery, cheat_head_start;   /* My Rules / handicaps */
