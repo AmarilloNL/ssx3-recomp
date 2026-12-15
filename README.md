@@ -20,10 +20,6 @@
 > **Version 1.5.0: ultrawide screens (21:9 and 32:9), with a wider race view.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
-> [!WARNING]
-> **Frame interpolation is in beta**: the screen can still flash on the rider select while it is on.
-> Turn it off in **F1 > Display > Frame interpolation** if it bothers you; everything else stays the same.
-
 > [!CAUTION]
 > **You need your own copy of SSX 3**, dumped from your own disc. This repository contains no
 > EA code or content, and none will be provided.
@@ -36,7 +32,7 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | --- | --- |
 | 🎿 **The whole game** | Intro movies, menus, races and tricks, recompiled from the Xbox code: no emulator. |
 | 🎞️ **An even 60 fps** | Every frame is shown on an exact 60 Hz rhythm, as on the console. Split screen and heavy areas stay at 60 too. |
-| 🚀 **Smooth on fast screens** | Frame interpolation (beta) for 100 Hz and faster screens: a frame drawn between each two the game makes (F1 > Display). |
+| 🚀 **Smooth on fast screens** | Frame interpolation for 100 Hz and faster screens: a frame drawn between each two the game makes (F1 > Display). |
 | 🖥️ **Sharper picture** | Render at 1x to 4x the original 640 x 480, with FXAA, SMAA or MSAA and up to 16x texture filtering. |
 | 📐 **Widescreen and ultrawide** | 16:9: the game's own widescreen mode (menus stretched, as on a widescreen TV). Ultrawide (21:9, 32:9): F1 > Display > Aspect ratio > Fit the screen widens the race view to the screen, with the HUD and menus at 16:9 in the middle. Movies stay 4:3. |
 | 🎮 **Controllers and keyboard** | Controllers with vibration (Xbox, PlayStation, Switch and more), and the keyboard (its layout is in the settings menu). Two-player split screen with two controllers, or one controller and the keyboard (F1 > Controls > Keyboard: player 2). Button layouts in F1 > Controls: Xbox, PS2 and Custom, each one yours to change. The game's own Default or Pro layout per player is kept between starts. |
@@ -52,10 +48,6 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 **Being looked into**
 
 - [ ] Menu art missing on some Intel integrated graphics ([#2](https://github.com/AmarilloNL/ssx3-recomp/issues/2))
-
-**Being worked on**
-
-- [ ] Frame interpolation out of beta: the rider select flashing
 
 **Done in 1.5.0**
 
@@ -281,7 +273,6 @@ build folder was kept.
 - Only **SSX 3 (Europe) (En,Fr,De,Es)** and **SSX 3 (USA)** for the original Xbox are supported so far.
 - **60 fps only:** SSX 3 runs its game at 60 steps a second, so a higher frame rate would make the whole game faster.
 - Very rarely, a race stays on **Loading...** (cause not found yet). Restarting the game helps.
-- **Frame interpolation is in beta:** the rider select can flash. Off in F1 > Display.
 - **Linux and Steam Deck are new:** tested on one Linux PC (CachyOS, NVIDIA), and players report it
   running on their Linux PCs and on a Steam Deck.
 

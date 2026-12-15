@@ -193,9 +193,8 @@ const Tab *Tabs(int *n) {
                "Applies after a restart.",
                &S().widescreen, kAspect),
           Pick("VSync", "Waits for the screen's refresh: no tearing. Applies after a restart.", &S().vsync, kOffOn),
-          Pick("Frame interpolation (beta)",
-               "Beta: a frame between each two the game makes, for 100 Hz+ screens. Known issue: the rider "
-               "select can flash. Restart to apply.",
+          Pick("Frame interpolation",
+               "A frame between each two the game makes, for 100 Hz+ screens. Restart to apply.",
                &S().interpolation, kOffOn),
           Pick("FPS counter", "Shown in the top-left corner.", &S().fps_counter, kFpsCounter),
           Pick("Skip logos", "Starts without the EA and THX logo movies. Takes effect the next time the game "
