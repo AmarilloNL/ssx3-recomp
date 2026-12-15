@@ -17,7 +17,7 @@
 </div>
 
 > [!NOTE]
-> **Version 1.4.0: bring your PS2 career along, and PlayStation controllers on Windows.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.5.0: ultrawide screens (21:9 and 32:9), with a wider race view.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!WARNING]
@@ -38,7 +38,7 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🎞️ **An even 60 fps** | Every frame is shown on an exact 60 Hz rhythm, as on the console. Split screen and heavy areas stay at 60 too. |
 | 🚀 **Smooth on fast screens** | Frame interpolation (beta) for 100 Hz and faster screens: a frame drawn between each two the game makes (F1 > Display). |
 | 🖥️ **Sharper picture** | Render at 1x to 4x the original 640 x 480, with FXAA, SMAA or MSAA and up to 16x texture filtering. |
-| 📐 **16:9 widescreen** | The game's own widescreen mode. Menus are stretched, as on a widescreen TV; movies stay 4:3. |
+| 📐 **Widescreen and ultrawide** | 16:9: the game's own widescreen mode (menus stretched, as on a widescreen TV). Ultrawide (21:9, 32:9): F1 > Display > Aspect ratio > Fit the screen widens the race view to the screen, with the HUD and menus at 16:9 in the middle. Movies stay 4:3. |
 | 🎮 **Controllers and keyboard** | Controllers with vibration (Xbox, PlayStation, Switch and more), and the keyboard (its layout is in the settings menu). Two-player split screen with two controllers, or one controller and the keyboard (F1 > Controls > Keyboard: player 2). Button layouts in F1 > Controls: Xbox, PS2 and Custom, each one yours to change. The game's own Default or Pro layout per player is kept between starts. |
 | 💾 **PS2 saves** | Your SSX 3 career from the PS2 release, from a PCSX2 memory card: see [Saves and settings](#-saves-and-settings). |
 | 🖼️ **HD texture packs** | Put a pack in `userdata\textures` and the game draws its pictures instead of its own, PCSX2 packs of the PS2 release included. F1 can save the game's textures for making one. |
@@ -56,6 +56,10 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 **Being worked on**
 
 - [ ] Frame interpolation out of beta: the rider select flashing
+
+**Done in 1.5.0**
+
+- [x] Ultrawide screens: a wider race view at 21:9 and 32:9 (F1 > Display > Aspect ratio > Fit the screen)
 
 **Done in 1.4.0**
 
@@ -209,7 +213,7 @@ Press **F1** (or **Back + Start** on a controller) in the game.
 
 | Tab | Settings |
 | --- | --- |
-| **Display** | Windowed, borderless or fullscreen · aspect ratio 4:3 or 16:9 · VSync · FPS counter · skip the logo movies |
+| **Display** | Windowed, borderless or fullscreen · aspect ratio 4:3, 16:9 or fit the screen (ultrawide) · VSync · FPS counter · skip the logo movies |
 | **Graphics** | Render resolution 1x to 4x · anti-aliasing (FXAA, SMAA, MSAA 2x / 4x) · texture filtering · HD textures · dump textures |
 | **Audio** | Volume |
 | **Controls** | Profile (Xbox, PS2, Custom) · the button of each action: jump, boost, handplant, tweak, the four grabs, punches, recover · vibration · keyboard as player 1 or 2 |
