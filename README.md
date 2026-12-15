@@ -45,10 +45,6 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 
 ## 🗺️ To-do
 
-**Being looked into**
-
-- [ ] Menu art missing on some Intel integrated graphics ([#2](https://github.com/AmarilloNL/ssx3-recomp/issues/2))
-
 **Done in 1.5.0**
 
 - [x] Ultrawide screens: a wider race view at 21:9 and 32:9 (F1 > Display > Aspect ratio > Fit the screen)
