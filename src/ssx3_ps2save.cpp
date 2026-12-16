@@ -7,6 +7,7 @@
 // then moves the file into ps2-saves/imported.
 #include "ssx3_host.h"
 
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -155,30 +156,70 @@ bool write_file(const fs::path &p, const void *data, size_t n) {
     return (bool)f;
 }
 
+// The save's name as the game gives its own saves ("game " and the profile name in capitals), and the
+// folder the game looks for it in: a hash of that name, 12 hex digits. The game opens a save it overwrites
+// by that folder name, so a save in any other folder can be loaded but not saved over.
+std::string save_name(const std::string &profile) {
+    std::string n = "game ";
+    for (char c : profile) n += (char)toupper((unsigned char)c);
+    return n;
+}
+std::string save_folder(const std::string &name) {
+    uint64_t h = 0;
+    for (unsigned char c : name) h = (h * 65536 + c) % 0xFFFFFFFFFFC5ull;
+    char folder[13];
+    snprintf(folder, sizeof folder, "%012llX", (unsigned long long)h);
+    return folder;
+}
+
+bool write_meta(const fs::path &dir, const std::string &name) {
+    std::vector<uint8_t> b = {0xFF, 0xFE};
+    for (char c : "Name=" + name + "\r\n") b.insert(b.end(), {(uint8_t)c, 0});
+    return write_file(dir / "SaveMeta.xbx", b.data(), b.size());
+}
+
 // One save into UDATA/4541003c/<folder>: Data.ssx (the save and its signature), SaveMeta.xbx (its name in the
-// game's list), SaveImage.xbx (the game's own picture). The folder is named after the signature, so the
-// same save imported twice is one save; the game moves it to a folder of its own the first time it saves it.
+// game's list), SaveImage.xbx (the game's own picture). A save of that name already there stays as it is.
 bool import(const Save &s, const fs::path &udata, const fs::path &game_dir) {
     uint8_t sig[20];
-    char folder[13];
     ssx3_ps2save_sign(s.data.data(), s.data.size(), sig);
-    for (int i = 0; i < 6; i++) snprintf(folder + i * 2, 3, "%02X", sig[i]);
-    const fs::path dir = udata / folder;
+    const std::string name = save_name(s.name);
+    const fs::path dir = udata / save_folder(name);
     std::error_code ec;
     if (fs::exists(dir, ec)) return true;
     fs::create_directories(dir, ec);
     std::vector<uint8_t> data = s.data;
     data.insert(data.end(), sig, sig + 20);
-    std::u16string meta = u"\xFEFFName=game ";
-    for (char c : s.name) meta += (char16_t)c;
-    meta += u"\r\n";
-    std::vector<uint8_t> meta_bytes;
-    for (char16_t c : meta) meta_bytes.insert(meta_bytes.end(), {(uint8_t)c, (uint8_t)(c >> 8)});
-    bool ok = write_file(dir / "SaveMeta.xbx", meta_bytes.data(), meta_bytes.size()) &&
-              write_file(dir / "Data.ssx", data.data(), data.size());
+    bool ok = write_meta(dir, name) && write_file(dir / "Data.ssx", data.data(), data.size());
     fs::copy_file(game_dir / "data" / "icon" / "Game" / "SaveImage.xbx", dir / "SaveImage.xbx", ec);
     if (!ok) fs::remove_all(dir, ec);   // no half save in the game's list
     return ok;
+}
+
+// Saves imported before 1.5.1 sit in a folder named after their signature, under the name as typed: the game
+// can load them but not save over them. Those (no save of the game's own is named that way) move to the
+// folder the game looks in, under its name.
+void fix_older_imports(const fs::path &udata) {
+    std::error_code ec;
+    std::vector<fs::path> dirs;
+    for (fs::directory_iterator it(udata, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_directory(ec)) dirs.push_back(it->path());
+    for (const fs::path &dir : dirs) {
+        std::vector<uint8_t> d = read_file(dir / "Data.ssx");
+        if (d.size() != kSaveSize + 20) continue;
+        char sig_folder[13];
+        for (int i = 0; i < 6; i++) snprintf(sig_folder + i * 2, 3, "%02X", d[kSaveSize + i]);
+        if (dir.filename().u8string() != sig_folder) continue;
+        d.resize(kSaveSize);
+        const std::string profile = profile_name(d);
+        if (profile.empty()) continue;
+        const std::string name = save_name(profile);
+        const fs::path to = udata / save_folder(name);
+        if (fs::exists(to, ec) || !write_meta(dir, name)) continue;
+        fs::rename(dir, to, ec);
+        fprintf(stderr, "[PS2SAVE] \"%s\" moved to %s%s\n", profile.c_str(), to.filename().u8string().c_str(),
+                ec ? " FAILED" : "");
+    }
 }
 
 }  // namespace
@@ -188,6 +229,7 @@ extern "C" void ssx3_ps2save_import(const char *user_dir_utf8, const char *game_
     const fs::path in = user / "ps2-saves", done = in / "imported";
     std::error_code ec;
     fs::create_directories(in, ec);   // so it is there to drop a save into
+    fix_older_imports(user / "UDATA" / kTitleDir);
     std::vector<fs::path> files;
     for (fs::recursive_directory_iterator it(in, fs::directory_options::skip_permission_denied, ec), end;
          !ec && it != end; it.increment(ec)) {
