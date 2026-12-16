@@ -17,7 +17,7 @@
 </div>
 
 > [!NOTE]
-> **Version 1.5.0: ultrawide screens (21:9 and 32:9), with a wider race view.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.5.1: saving over an imported PS2 save works, and frame interpolation is out of beta.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!CAUTION]
@@ -44,6 +44,11 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🐧 **Linux and Steam Deck** | The same game built natively for Linux, and on a Steam Deck in a container, so SteamOS stays as it is. Or offline, as one `SSX3.AppImage` file to keep. |
 
 ## 🗺️ To-do
+
+**Done in 1.5.1**
+
+- [x] Saving over a save imported from the PS2 ([#14](https://github.com/AmarilloNL/ssx3-recomp/issues/14)); saves imported with 1.4.0 or 1.5.0 are fixed at the next start
+- [x] Frame interpolation is out of beta
 
 **Done in 1.5.0**
 
