@@ -17,7 +17,7 @@
 </div>
 
 > [!NOTE]
-> **Version 1.5.2: PS2 saves exported as `.psu` (any region) can be imported, and a fix for the setup's build tools check.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.5.3: the setup no longer stops at the build tools check when a folder in PATH is written in quotes.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!CAUTION]
@@ -44,6 +44,10 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🐧 **Linux and Steam Deck** | The same game built natively for Linux, and on a Steam Deck in a container, so SteamOS stays as it is. Or offline, as one `SSX3.AppImage` file to keep. |
 
 ## 🗺️ To-do
+
+**Done in 1.5.3**
+
+- [x] The setup's build tools check works when a folder in PATH is written in quotes ([#17](https://github.com/AmarilloNL/ssx3-recomp/issues/17))
 
 **Done in 1.5.2**
 
