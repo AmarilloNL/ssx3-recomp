@@ -230,7 +230,7 @@ if (-not (Test-Path "$sys\cmd.exe")) {
 }
 function Import-VcVars {
     if (-not (Test-Path $vcvars)) { return }
-    & "$sys\cmd.exe" /c "`"$vcvars`" >nul 2>&1 && set" | ForEach-Object {
+    & "$sys\cmd.exe" /c "`"$vcvars`" >nul 2>&1 & set" | ForEach-Object {
         if ($_ -match '^(INCLUDE|LIB|LIBPATH|VCToolsInstallDir|VCToolsVersion|VCINSTALLDIR|VSINSTALLDIR|WindowsSdkDir|WindowsSDKVersion|UniversalCRTSdkDir|UCRTVersion)=(.*)$') {
             Set-Item "env:$($Matches[1])" $Matches[2]
         }
@@ -243,6 +243,9 @@ if (-not (Use-VcVars)) {
     Invoke-VsInstaller 'modify' $vsPath
     if (-not (Use-VcVars)) { Invoke-VsInstaller 'repair' $vsPath }
     if (-not (Use-VcVars)) {
+        Write-Host "  vcvars64.bat says:"   # why it didn't set up the C++ libraries, for the log
+        & "$sys\cmd.exe" /c "`"$vcvars`" 2>&1" | ForEach-Object { Write-Host "    $_" }
+        Write-Host "  LIB=$env:LIB"
         Fail ("The Visual Studio C++ build tools in $vsPath are incomplete and couldn't be repaired. Open the Visual Studio " +
               "Installer, choose Modify and tick 'MSVC v143 - VS 2022 C++ x64/x86 build tools' and a Windows SDK.") 31
     }
