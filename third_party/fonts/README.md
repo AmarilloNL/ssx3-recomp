@@ -12,7 +12,8 @@ marks (bullet, dashes, quotes, ellipsis). They are compiled into ssx3.exe
 to the game as licenses/Nunito-OFL.txt.
 
 `setup/` holds the same two files with hinting added by ttfautohint 1.8.4
-(ttfautohint-py 0.6.1, default settings plus Windows compatibility), for the
+(ttfautohint-py 0.6.1, default settings plus Windows compatibility; ExtraBold
+also with --no-info, as two virus scanners flagged the first build of it), for the
 setup program (installer\build-installer.ps1 embeds them): Windows draws the
 setup's small text with them, and unhinted it comes out blurry. The game's
 menu draws its own text and keeps the unhinted files.
