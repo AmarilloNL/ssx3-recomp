@@ -3,7 +3,8 @@
 // The PS2 game save (BASLUS-20772-GAM0001 and the like, 39777 bytes) is the same structure the Xbox
 // release writes as Data.ssx, which only adds a 20-byte signature at the end. Drop one into
 // <saves>/ps2-saves -- the save file itself (from a PCSX2 folder memory card) or a whole PCSX2 memory
-// card (.ps2, 8 MB, every SSX 3 game save on it) -- and the next start adds it to the game's saves,
+// card (.ps2, 8 MB, every SSX 3 game save on it) or a save exported by a PS2 save tool (.psu, any
+// region) -- and the next start adds it to the game's saves,
 // then moves the file into ps2-saves/imported.
 #include "ssx3_host.h"
 
@@ -44,6 +45,28 @@ std::string profile_name(const std::vector<uint8_t> &d) {
         name += (char)d[i];
     }
     return {};
+}
+
+// A .psu export (uLaunchELF and others): the save's folder entry, then each file as a 512-byte entry
+// followed by its data padded to 1 KB. The game save is the file named like its folder.
+std::vector<Save> psu_saves(const std::vector<uint8_t> &d) {
+    std::vector<Save> out;
+    if (d.size() < 512 || (u16(&d[0]) & 0x8020) != 0x8020) return out;
+    const std::string dir((const char *)&d[0x40], strnlen((const char *)&d[0x40], 32));
+    for (size_t o = 512; o + 512 <= d.size();) {
+        const uint8_t *e = &d[o];
+        const uint32_t size = u32(e + 4);
+        const bool file = (u16(e) & 0x8010) == 0x8010;
+        o += 512;
+        if (!file) continue;
+        if (size == kSaveSize && o + size <= d.size() &&
+            std::string((const char *)e + 0x40, strnlen((const char *)e + 0x40, 32)) == dir) {
+            Save s{{}, std::vector<uint8_t>(d.begin() + o, d.begin() + o + size)};
+            if (!(s.name = profile_name(s.data)).empty()) out.push_back(std::move(s));
+        }
+        o += (size + 1023) / 1024 * 1024;
+    }
+    return out;
 }
 
 // A PCSX2 memory card (the PS2's own format; with or without the 16 spare bytes after each page).
@@ -242,6 +265,8 @@ extern "C" void ssx3_ps2save_import(const char *user_dir_utf8, const char *game_
         if (!ec && size == kSaveSize) {
             Save s{{}, read_file(p)};
             if (!(s.name = profile_name(s.data)).empty()) saves.push_back(std::move(s));
+        } else if (!ec && size < 0x100000) {
+            saves = psu_saves(read_file(p));
         } else if (!ec && size >= 0x800000 && size <= 0x2000000) {
             Card card(read_file(p));
             if (card.open()) saves = card.saves();

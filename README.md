@@ -36,7 +36,7 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🖥️ **Sharper picture** | Render at 1x to 4x the original 640 x 480, with FXAA, SMAA or MSAA and up to 16x texture filtering. |
 | 📐 **Widescreen and ultrawide** | 16:9: the game's own widescreen mode (menus stretched, as on a widescreen TV). Ultrawide (21:9, 32:9): F1 > Display > Aspect ratio > Fit the screen widens the race view to the screen, with the HUD and menus at 16:9 in the middle. Movies stay 4:3. |
 | 🎮 **Controllers and keyboard** | Controllers with vibration (Xbox, PlayStation, Switch and more), and the keyboard (its layout is in the settings menu). Two-player split screen with two controllers, or one controller and the keyboard (F1 > Controls > Keyboard: player 2). Button layouts in F1 > Controls: Xbox, PS2 and Custom, each one yours to change. The game's own Default or Pro layout per player is kept between starts. |
-| 💾 **PS2 saves** | Your SSX 3 career from the PS2 release, from a PCSX2 memory card: see [Saves and settings](#-saves-and-settings). |
+| 💾 **PS2 saves** | Your SSX 3 career from the PS2 release, from a PCSX2 memory card or a `.psu` export: see [Saves and settings](#-saves-and-settings). |
 | 🖼️ **HD texture packs** | Put a pack in `userdata\textures` and the game draws its pictures instead of its own, PCSX2 packs of the PS2 release included. F1 can save the game's textures for making one. |
 | 🧪 **Cheats** | F1 > Cheats: unlimited boost, max uber and super uber, max stats, all gear, infinite money, unlock all, no knockdowns, head start, fast recovery and Super AI. |
 | 🔊 **Sound** | The game's 5.1 mix, down to stereo on both speakers. |
@@ -249,7 +249,8 @@ Both stay in the install folder: saves in `source\dist\SSX3\userdata`, settings 
 `SSX3.AppImage` the settings are in `~/.local/share/ssx3/appimage`.
 
 **Your PS2 career:** put a PCSX2 memory card (`Mcd001.ps2`), or the save itself from a PCSX2 folder
-memory card (the `BASLUS-20772-GAM0001` file, or that whole folder), in the `ps2-saves` folder next to
+memory card (the `BASLUS-20772-GAM0001` file, or that whole folder), or a `.psu` save exported from a
+real PS2 (any region, e.g. `BESLES-51697-GAM0001.psu`), in the `ps2-saves` folder next to
 the saves (`source\dist\SSX3\userdata\ps2-saves`; on Linux `~/.local/share/ssx3/ps2-saves`). The next
 start adds every SSX 3 game save on it to the game's saves, under the name it had on the PS2, and moves
 the file into `ps2-saves\imported`. Load it from **Options > Save/Load > Load game**. Use a copy of your
