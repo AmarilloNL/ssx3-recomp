@@ -17,7 +17,7 @@
 </div>
 
 > [!NOTE]
-> **Version 1.5.4: a smoother picture on 60 Hz screens.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.5.4: a new F1 menu, a smoother picture on 60 Hz screens and an Always trick boost cheat.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!CAUTION]
@@ -48,6 +48,8 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 **Done in 1.5.4**
 
 - [x] A smoother picture on 60 Hz screens: classic VSync by default there ([#15](https://github.com/AmarilloNL/ssx3-recomp/issues/15))
+- [x] F1 > Cheats: Always trick boost: tricks spin twice as fast, as with the Trick Boost pickup ([#18](https://github.com/AmarilloNL/ssx3-recomp/issues/18))
+- [x] A new F1 menu in the layout of the SSX (2012) port: pages in a sidebar, settings in cards, switches, lists that open, mouse support
 
 **Done in 1.5.3**
 
