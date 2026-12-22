@@ -217,22 +217,26 @@ On Linux, run `ssx3-linux-installer.sh` again. With the AppImage, download the n
 
 Press **F1** (or **Back + Start** on a controller) in the game.
 
-| Tab | Settings |
+| Page | Settings |
 | --- | --- |
 | **Display** | Windowed, borderless or fullscreen · aspect ratio 4:3, 16:9 or fit the screen (ultrawide) · VSync · FPS counter · skip the logo movies |
 | **Graphics** | Render resolution 1x to 4x · anti-aliasing (FXAA, SMAA, MSAA 2x / 4x) · texture filtering · HD textures · dump textures |
 | **Audio** | Volume |
 | **Controls** | Profile (Xbox, PS2, Custom) · the button of each action: jump, boost, handplant, tweak, the four grabs, punches, recover · vibration · keyboard as player 1 or 2 |
+| **Cheats** | Unlimited boost, max stats, unlock all and more, each a switch |
 | **Keyboard** | What each key does |
 
 | Key | Controller | Does |
 | --- | --- | --- |
 | Up / Down | D-pad / left stick | Pick a setting |
 | Left / Right | D-pad / left stick | Change it |
-| Enter / Space | A | Next choice |
-| Tab / Shift + Tab | LB / RB | Switch tabs |
-| Esc | B | Close the menu |
+| Enter / Space | A | Switch it on or off, open its list of choices, press the button |
+| Shift + Tab / Tab | LB / RB | Previous or next page |
+| Esc | B | Close the list, or the menu |
+| R | X | Restart the game when a change needs it (asks first) |
 | — | Y | Quit the game (asks first) |
+
+The mouse works too: click, drag the volume, scroll with the wheel.
 
 ## 🖼️ HD texture packs
 

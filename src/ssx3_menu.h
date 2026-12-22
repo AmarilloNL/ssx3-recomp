@@ -4,7 +4,7 @@
 
 /* Register the menu as the renderer's overlay; call after ssx3_settings_load
  * and before nv2a_vk_install. quit ends the game (the menu's Quit game),
- * restart starts it again (Restart to apply). */
+ * restart starts it again (Restart now). */
 void ssx3_menu_install(void (*quit)(void), void (*restart)(void));
 
 #endif

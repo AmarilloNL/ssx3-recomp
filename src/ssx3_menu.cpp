@@ -69,44 +69,44 @@ const Choice kAntiAliasing[] = {{"Off", NV2A_VK_AA_OFF},
                                 {"MSAA 4x", NV2A_VK_AA_MSAA4}};
 const Choice kAniso[] = {{"Off", 1}, {"2x", 2}, {"4x", 4}, {"8x", 8}, {"16x  (recommended)", 16}};
 
-// The look and the way it works follow the game's own menus: a sky panel under
-// a deeper sky header with the white "• Settings", a rounded orange band down
-// the left and along the bottom, one line per setting changed with left and
-// right, the chosen line on the orange bar, and its explanation in the slate
-// strip at the foot with the controller's button hints. Shapes, colours and the
-// Nunito font only; nothing of the game's own art. Text contrast 6.9:1 or better.
+// The look follows the game's own menus: an icy page of white cards beside a deep blue
+// sidebar, burnt orange for what is chosen, switched on or in focus, dashed rules, and the
+// angular orange frame round the bottom-left corner. Shapes, colours and the Nunito font
+// only; nothing of the game's own art. Text contrast 4.5:1 or better.
 const ImVec4 kSkyTL(0.63f, 0.80f, 0.92f, 1.0f), kSkyBR(0.90f, 0.95f, 0.99f, 1.0f);
-const ImVec4 kHeadL(0.17f, 0.36f, 0.56f, 1.0f), kHeadR(0.33f, 0.56f, 0.76f, 1.0f);
+const ImVec4 kSideT(0.16f, 0.36f, 0.56f, 1.0f), kSideB(0.07f, 0.18f, 0.32f, 1.0f);
 const ImVec4 kBand(0.93f, 0.43f, 0.08f, 1.0f);       // the orange frame
-const ImVec4 kBar(0.72f, 0.28f, 0.04f, 1.0f);        // the selection bar
+const ImVec4 kBar(0.72f, 0.28f, 0.04f, 1.0f);        // chosen, on, in focus
+const ImVec4 kBurnt(0.60f, 0.22f, 0.02f, 1.0f);      // orange text on the light page
 const ImVec4 kInk(0.07f, 0.14f, 0.24f, 1.0f);
 const ImVec4 kInkDim(0.13f, 0.22f, 0.32f, 1.0f);
 const ImVec4 kDash(0.30f, 0.37f, 0.45f, 0.85f);
-const ImVec4 kSlate(0.22f, 0.38f, 0.54f, 0.96f);
+const ImVec4 kSlate(0.22f, 0.38f, 0.54f, 1.0f);
+const ImVec4 kIce(0.80f, 0.90f, 0.98f, 1.0f);        // the sidebar's quieter text
 const ImVec4 kWhite(1.0f, 1.0f, 1.0f, 1.0f);
-const ImVec4 kWarn(1.0f, 0.87f, 0.45f, 1.0f);
-const ImVec4 kPadA(0.33f, 0.70f, 0.16f, 1.0f);
+const ImVec4 kPadA(0.16f, 0.47f, 0.10f, 1.0f);
 const ImVec4 kPadB(0.82f, 0.16f, 0.12f, 1.0f);
-const ImVec4 kPadY(0.90f, 0.70f, 0.08f, 1.0f);
+const ImVec4 kPadY(0.95f, 0.74f, 0.10f, 1.0f);
 const ImVec4 kPadX(0.16f, 0.42f, 0.82f, 1.0f);
 
 // Sizes for a 1440p screen, scaled to the window's height.
 constexpr float kDesignHeight = 1440.0f;
 constexpr float kTitleSize = 54.0f;
-constexpr float kRowSize = 34.0f;
-constexpr float kTabSize = 30.0f;
-constexpr float kHelpSize = 28.0f;
+constexpr float kRowSize = 32.0f;
+constexpr float kHelpSize = 26.0f;
 constexpr float kSmallSize = 24.0f;
-constexpr float kRowH = 66.0f;
-constexpr int kListRows = 5;                         // the list area's height, in rows
+constexpr float kControlH = 54.0f;
 
 ImFont *g_font;    // Nunito SemiBold
-ImFont *g_bold;    // Nunito ExtraBold: the title
+ImFont *g_bold;    // Nunito ExtraBold: titles, headings, buttons of the pad
 VkFormat g_format;
 bool g_ready;
 bool g_open;
 int g_tab;
-int g_sel[8];      // the chosen row of each tab
+int g_sel[8] = {-1, -1, -1, -1, -1, -1, -1, -1};   // the control in focus on each tab (g_page)
+struct Item;
+const Item *g_drop;   // the setting whose list of values is open, or null
+int g_listen = -1; // the action whose box waits for buttons (F1 > Controls), or -1
 bool g_confirm;    // "Quit SSX 3?" is up
 int g_confirm_sel; // 0 quit (restart), 1 cancel
 bool g_confirm_restart;   // the dialog asks to restart, not to quit
@@ -120,13 +120,15 @@ unsigned g_rect_gen;
 uint64_t g_rect_due;
 
 float UiScale() {
-    return std::clamp(ImGui::GetIO().DisplaySize.y / kDesignHeight, 0.5f, 2.0f);
+    return std::clamp(ImGui::GetIO().DisplaySize.y / kDesignHeight, 0.6f, 2.0f);   // 0.6: readable at 720p
 }
 
 void SetOpen(bool open) {
     if (open == g_open) return;
     g_open = open;
     g_confirm = false;
+    g_drop = nullptr;
+    g_listen = -1;
     g_release_wait = !open;   // see PollChord
     // ImGui sees events only while the menu is open: a key let go while it was
     // closed would still be down to it.
@@ -158,10 +160,12 @@ ImU32 Col(const ImVec4 &c, float alpha = 1.0f) {
 // ---- the settings, as lists ------------------------------------------------
 
 const Choice kOffOn[] = {{"Off", 0}, {"On", 1}};
+const Choice kProfiles[] = {{"Xbox", SSX3_PROFILE_XBOX}, {"PS2", SSX3_PROFILE_PS2}, {"Custom", SSX3_PROFILE_CUSTOM}};
+const Choice kPlayers[] = {{"Player 1", 0}, {"Player 2", 1}};
 bool ScaleFits(int k) { return nv2a_vk_render_scale_fits((double)k, 0) != 0; }
 bool AaFits(int m) { return nv2a_vk_antialiasing_fits(m) != 0; }
 
-// One line: a choice among values, or the volume (0-100 in fives).
+// One setting: a switch (kOffOn), a choice among values, or the volume (0-100 in fives).
 struct Item {
     const char *label;
     const char *help;
@@ -169,10 +173,15 @@ struct Item {
     const Choice *choices;   // null: the volume
     int count;
     bool (*fits)(int);       // false: a value this PC can't use, skipped
+    const char *card;        // the title of the card that starts here, or null
 };
 template <size_t N>
 Item Pick(const char *label, const char *help, int *value, const Choice (&c)[N], bool (*fits)(int) = nullptr) {
-    return Item{label, help, value, c, int(N), fits};
+    return Item{label, help, value, c, int(N), fits, nullptr};
+}
+Item Card(const char *title, Item it) {
+    it.card = title;
+    return it;
 }
 
 struct Tab {
@@ -185,42 +194,56 @@ Ssx3Settings &S() { return g_ssx3_settings; }
 const Tab *Tabs(int *n) {
     static const Tab tabs[] = {
         {"Display",
-         {Pick("Display mode", "Borderless fills the screen without changing its mode.", &S().display_mode,
-               kDisplayModes),
+         {Card("SCREEN", Pick("Display mode", "Borderless fills the screen without changing its mode.",
+                              &S().display_mode, kDisplayModes)),
           Pick("Aspect ratio",
                "16:9 draws the slopes wide, as on a widescreen TV (menus are stretched). Fit the screen "
                "widens the view to your screen's shape, 21:9 and 32:9 too. Movies stay 4:3. "
                "Applies after a restart.",
                &S().widescreen, kAspect),
           Pick("VSync", "Waits for the screen's refresh: no tearing. Applies after a restart.", &S().vsync, kOffOn),
-          Pick("Frame interpolation",
-               "A frame between each two the game makes, for 100 Hz+ screens. Restart to apply.",
-               &S().interpolation, kOffOn),
+          Card("FRAME RATE", Pick("Frame interpolation",
+                                  "A frame between each two the game makes, for 100 Hz+ screens. Applies after a "
+                                  "restart.",
+                                  &S().interpolation, kOffOn)),
           Pick("FPS counter", "Shown in the top-left corner.", &S().fps_counter, kFpsCounter),
-          Pick("Skip logos", "Starts without the EA and THX logo movies. Takes effect the next time the game "
-               "starts.", &S().skip_intro, kOffOn)},
+          Card("START", Pick("Skip logos", "Starts without the EA and THX logo movies. Takes effect the next time "
+                             "the game starts.", &S().skip_intro, kOffOn))},
          6},
         {"Graphics",
-         {Pick("Resolution", "How many pixels the game is drawn with. Sizes too big for this GPU are skipped.",
-               &S().render_scale, kScales, ScaleFits),
+         {Card("PICTURE", Pick("Resolution", "How many pixels the game is drawn with. Sizes too big for this GPU are "
+                               "greyed out.", &S().render_scale, kScales, ScaleFits)),
           Pick("Anti-aliasing", "Smooths jagged edges.", &S().antialiasing, kAntiAliasing, AaFits),
           Pick("Texture filtering", "Sharper snow and tracks at an angle. Costs next to nothing.", &S().anisotropy,
                kAniso),
-          Pick("HD textures",
-               "Draws texture packs put in the textures folder, next to your saves (userdata\\textures). "
-               "PCSX2 packs of the PS2 release work too. Applies after a restart.",
-               &S().hd_textures, kOffOn),
+          Card("TEXTURES", Pick("HD textures",
+                                "Draws texture packs put in the textures folder, next to your saves "
+                                "(userdata\\textures). PCSX2 packs of the PS2 release work too. Applies after a "
+                                "restart.",
+                                &S().hd_textures, kOffOn)),
           Pick("Dump textures",
                "For making packs: every texture the game shows is saved once as a PNG in textures-dump, next "
                "to your saves, named the way a pack needs it.",
                &S().dump_textures, kOffOn)},
          5},
-        {"Audio", {Item{"Volume", "All of the game's sound and music.", &S().volume, nullptr, 0, nullptr}}, 1},
-        {"Controls", {}, 0},   // its own page: DrawControls
+        {"Audio",
+         {Item{"Volume", "All of the game's sound and music.", &S().volume, nullptr, 0, nullptr, "SOUND"}},
+         1},
+        {"Controls",   // its buttons too: DrawControls
+         {Pick("Profile",
+               "Xbox: the game's own buttons. PS2: the grabs on the shoulders (L1 LB, L2 LT, R1 RB, R2 RT). "
+               "Custom: empty, yours to fill. All three can be changed.",
+               &S().controls_profile, kProfiles),
+          Pick("Vibration", "The controller rumbles when the game asks for it.", &S().vibration, kOffOn),
+          Pick("Keyboard",
+               "Player 1: the keyboard and controller 1 both play player 1. Player 2: the keyboard is player 2 "
+               "(two players with one controller); player 1 then needs a controller.",
+               &S().keyboard_player, kPlayers)},
+         3},
         {"Cheats",
-         {Pick("Unlimited boost",
-               "The boost never runs out: the game's own My Rules option, on in every event.",
-               &S().cheat_boost, kOffOn),
+         {Card("RIDING", Pick("Unlimited boost",
+                              "The boost never runs out: the game's own My Rules option, on in every event.",
+                              &S().cheat_boost, kOffOn)),
           Pick("No knockdowns", "Nobody can be knocked down: not you, not the other riders.",
                &S().cheat_no_knockdowns, kOffOn),
           Pick("Head start", "You set off before the other riders, as the game's biggest head start.",
@@ -228,18 +251,19 @@ const Tab *Tabs(int *n) {
           Pick("Fast recovery", "You get back up quicker after a fall.", &S().cheat_fast_recovery, kOffOn),
           Pick("Super AI", "Not a help: the other riders race at the game's hardest level.", &S().cheat_super_ai,
                kOffOn),
-          Pick("Max uber", "UBER filled from the start: the next level of ubertricks is always open.",
-               &S().cheat_uber, kOffOn),
+          Card("TRICKS", Pick("Max uber", "UBER filled from the start: the next level of ubertricks is always open.",
+                              &S().cheat_uber, kOffOn)),
           Pick("Max super uber", "SUPER filled and kept full: the extra boost never runs out.",
                &S().cheat_super_uber, kOffOn),
           Pick("Always trick boost",
                "As if you just took a Trick Boost pickup, in every event: Super Pipe and Slopestyle too. Off: "
                "gone at once.",
                &S().cheat_trick_boost, kOffOn),
-          Pick("Max stats",
-               "Every rider's seven stats at the top, as if bought in the Lodge. Saved with your profile: "
-               "they stay after turning this off.",
-               &S().cheat_stats, kOffOn),
+          Card("RIDERS AND UNLOCKS",
+               Pick("Max stats",
+                    "Every rider's seven stats at the top, as if bought in the Lodge. Saved with your profile: "
+                    "they stay after turning this off.",
+                    &S().cheat_stats, kOffOn)),
           Pick("All gear",
                "Every rider owns every board and piece of clothing: pick them in Equip Gear. Saved with your "
                "profile: they stay after turning this off.",
@@ -250,7 +274,7 @@ const Tab *Tabs(int *n) {
                "videos. Saved with your profile like any unlock, so they stay after turning this off.",
                &S().cheat_unlock, kOffOn)},
          12},
-        {"Keyboard", {}, 0},
+        {"Keyboard", {}, 0},   // DrawKeys
     };
     *n = int(std::size(tabs));
     return tabs;
@@ -262,9 +286,8 @@ int IndexOf(const Item &it) {
     return -1;
 }
 
-// The next usable value that way (dir -1 or +1); wrap: past the end to the start.
-int Step(const Item &it, int dir, bool wrap) {
-    int i = IndexOf(it);
+// The next usable value from index i that way (dir -1 or +1); wrap: past the end to the start.
+int Step(const Item &it, int i, int dir, bool wrap) {
     if (i < 0) i = 0;
     for (int k = 1; k < it.count; ++k) {
         int j = i + dir * k;
@@ -275,6 +298,12 @@ int Step(const Item &it, int dir, bool wrap) {
     return -1;
 }
 
+void Set(const Item &it, int j) {
+    if (it.choices[j].value == *it.value) return;
+    *it.value = it.choices[j].value;
+    Changed();
+}
+
 void Change(const Item &it, int dir, bool wrap) {
     if (!it.choices) {
         int v = std::clamp(*it.value + dir * 5, 0, 100);
@@ -282,11 +311,8 @@ void Change(const Item &it, int dir, bool wrap) {
         if (v != *it.value) { *it.value = v; Changed(); }
         return;
     }
-    int j = Step(it, dir, wrap);
-    if (j >= 0 && it.choices[j].value != *it.value) {
-        *it.value = it.choices[j].value;
-        Changed();
-    }
+    int j = Step(it, IndexOf(it), dir, wrap);
+    if (j >= 0) Set(it, j);
 }
 
 // ---- drawing ---------------------------------------------------------------
@@ -297,70 +323,99 @@ ImVec2 Measure(ImFont *f, float size, const char *t, float wrap = 0.0f) {
 void Text(ImDrawList *dl, ImFont *f, float size, ImVec2 at, const ImVec4 &c, const char *t, float wrap = 0.0f) {
     dl->AddText(f, size, at, Col(c), t, nullptr, wrap);
 }
-
-// A dashed line, horizontal or vertical.
-void Dashed(ImDrawList *dl, ImVec2 a, ImVec2 b, float s) {
-    const float dash = 10.0f * s, gap = 6.0f * s, th = 2.0f * s;
-    const bool horiz = b.x - a.x > b.y - a.y;
-    const float len = horiz ? b.x - a.x : b.y - a.y;
-    for (float t = 0.0f; t < len; t += dash + gap) {
-        const float e = std::min(t + dash, len);
-        if (horiz)
-            dl->AddRectFilled(ImVec2(a.x + t, a.y), ImVec2(a.x + e, a.y + th), Col(kDash));
-        else
-            dl->AddRectFilled(ImVec2(a.x, a.y + t), ImVec2(a.x + th, a.y + e), Col(kDash));
-    }
+// Text in the middle of a-b.
+void Centred(ImDrawList *dl, ImFont *f, float size, ImVec2 a, ImVec2 b, const ImVec4 &c, const char *t) {
+    const ImVec2 ts = Measure(f, size, t);
+    Text(dl, f, size, ImVec2((a.x + b.x - ts.x) * 0.5f, (a.y + b.y - ts.y) * 0.5f), c, t);
+}
+void Shaded(ImDrawList *dl, ImVec2 a, ImVec2 b, const ImVec4 &from, const ImVec4 &to, float round, ImDrawFlags corners,
+            ImVec2 dir) {
+    const int v0 = dl->VtxBuffer.Size;
+    dl->AddRectFilled(a, b, Col(kWhite), round, corners);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, a,
+                                                  ImVec2(a.x + (b.x - a.x) * dir.x, a.y + (b.y - a.y) * dir.y),
+                                                  Col(from), Col(to));
 }
 
-// The frame: a hollow orange band down the left side, round the bottom-left
-// corner and along the bottom.
+void Dashed(ImDrawList *dl, float x0, float x1, float y, float s) {
+    y = std::floor(y);   // on whole pixels: every rule as thick
+    const float th = std::max(1.0f, std::round(2.0f * s));
+    for (float x = x0; x < x1; x += 16.0f * s)
+        dl->AddRectFilled(ImVec2(x, y), ImVec2(std::min(x + 10.0f * s, x1), y + th), Col(kDash));
+}
+
+// The orange frame round the bottom-left corner: up the side to a slanted end, along the
+// bottom in two pieces to a long point.
 void Band(ImDrawList *dl, ImVec2 p0, ImVec2 p1, float s) {
-    const float th = 9.0f * s, r = 52.0f * s, gap = 22.0f * s;
-    for (int k = 0; k < 2; ++k) {
-        const float in = 12.0f * s + k * gap;              // two parallel strokes: a hollow band
-        const float rr = r - k * gap;
-        const ImVec2 c(p0.x + in + rr, p1.y - in - rr);
-        dl->PathLineTo(ImVec2(p0.x + in, p0.y + 90.0f * s + k * gap));
-        dl->PathArcTo(c, rr, 3.14159265f, 3.14159265f * 0.5f);
-        dl->PathLineTo(ImVec2(p1.x - 120.0f * s - k * gap, p1.y - in));
-        dl->PathStroke(Col(kBand), ImDrawFlags_None, th);
+    const float th = 12.0f * s, r = 22.0f * s, w = p1.x - p0.x, top = p0.y + (p1.y - p0.y) * 0.58f;
+    const float cut = p0.x + w * 0.34f, end = p0.x + w * 0.58f, y0 = p1.y - th, y1 = p1.y;
+    const ImU32 c = Col(kBand);
+    dl->AddQuadFilled(ImVec2(p0.x, top), ImVec2(p0.x + th, top + th * 1.8f), ImVec2(p0.x + th, y1 - r + 1.0f), ImVec2(p0.x, y1 - r + 1.0f), c);   // (a pixel over the corner: no seam)
+    dl->PathArcTo(ImVec2(p0.x + r, y1 - r), r - th * 0.5f, 3.14159265f, 3.14159265f * 0.5f);
+    dl->PathStroke(c, 0, th);
+    dl->AddQuadFilled(ImVec2(p0.x + r - 1.0f, y0), ImVec2(cut + th, y0), ImVec2(cut, y1), ImVec2(p0.x + r - 1.0f, y1), c);
+    dl->AddQuadFilled(ImVec2(cut + th * 1.8f, y0), ImVec2(end, y0), ImVec2(end - th * 2.0f, y1), ImVec2(cut + th * 0.8f, y1), c);
+    dl->AddTriangleFilled(ImVec2(end - th * 3.0f, y0), ImVec2(end + th * 7.0f, y0 - th * 0.6f), ImVec2(end - th * 2.0f, y1), c);
+}
+
+// The line icons, one per page (Tabs order), in a square of side 2r around c.
+void Glyph(ImDrawList *d, int page, ImVec2 c, float r, ImU32 col, float t) {
+    auto P = [&](float x, float y) { return ImVec2(c.x + x * r, c.y + y * r); };
+    switch (page) {
+    case 0:   // Display: a screen on a stand
+        d->AddRect(P(-0.95f, -0.8f), P(0.95f, 0.45f), col, 0.15f * r, 0, t);
+        d->AddLine(P(0.0f, 0.45f), P(0.0f, 0.82f), col, t);
+        d->AddLine(P(-0.45f, 0.85f), P(0.45f, 0.85f), col, t);
+        break;
+    case 1: {   // Graphics (and the logo tile): peaks and a sun
+        const ImVec2 p[] = {P(-1.0f, 0.75f), P(-0.3f, -0.6f), P(0.1f, 0.15f), P(0.4f, -0.2f), P(1.0f, 0.75f)};
+        d->AddPolyline(p, 5, col, ImDrawFlags_Closed, t);
+        d->AddCircle(P(0.58f, -0.65f), 0.19f * r, col, 0, t);
+        break;
+    }
+    case 2: {   // Audio: a speaker and two waves
+        const ImVec2 p[] = {P(-0.9f, -0.3f), P(-0.5f, -0.3f), P(-0.05f, -0.75f), P(-0.05f, 0.75f), P(-0.5f, 0.3f), P(-0.9f, 0.3f)};
+        d->AddPolyline(p, 6, col, ImDrawFlags_Closed, t);
+        for (float k : {0.42f, 0.82f}) {
+            d->PathArcTo(P(0.05f, 0.0f), k * r, -0.9f, 0.9f);
+            d->PathStroke(col, 0, t);
+        }
+        break;
+    }
+    case 3:   // Controls: a pad
+        d->AddRect(P(-1.0f, -0.55f), P(1.0f, 0.6f), col, 0.5f * r, 0, t);
+        d->AddLine(P(-0.5f, -0.2f), P(-0.5f, 0.25f), col, t);
+        d->AddLine(P(-0.72f, 0.02f), P(-0.28f, 0.02f), col, t);
+        d->AddCircleFilled(P(0.38f, -0.1f), 0.12f * r, col);
+        d->AddCircleFilled(P(0.62f, 0.15f), 0.12f * r, col);
+        break;
+    case 4: {   // Cheats: a star
+        ImVec2 p[10];
+        for (int i = 0; i < 10; ++i) {
+            const float a = 3.14159265f * (float(i) / 5.0f - 0.5f), k = i % 2 ? 0.42f : 1.0f;
+            p[i] = P(k * std::cos(a), k * std::sin(a) + 0.08f);
+        }
+        d->AddPolyline(p, 10, col, ImDrawFlags_Closed, t);
+        break;
+    }
+    default:   // Keyboard: keys and a space bar
+        d->AddRect(P(-1.0f, -0.6f), P(1.0f, 0.65f), col, 0.2f * r, 0, t);
+        for (float x : {-0.6f, -0.2f, 0.2f, 0.6f}) d->AddCircleFilled(P(x, -0.18f), 0.1f * r, col);
+        d->AddLine(P(-0.5f, 0.28f), P(0.5f, 0.28f), col, t);
+        break;
     }
 }
 
-// A triangle pointing left (dir -1) or right (+1), centred on c.
-void Arrow(ImDrawList *dl, ImVec2 c, float h, int dir, ImU32 col) {
-    const float w = h * 0.8f * float(dir);
-    dl->AddTriangleFilled(ImVec2(c.x - w * 0.5f, c.y - h * 0.5f), ImVec2(c.x + w * 0.5f, c.y),
-                          ImVec2(c.x - w * 0.5f, c.y + h * 0.5f), col);
-}
-
-// A controller button hint: the coloured round button, its letter, its action.
-// Returns its width; draw = false only measures.
-float PadHint(ImDrawList *dl, ImVec2 at, const ImVec4 &col, const char *letter, const char *label, float size,
-              float s, bool draw = true) {
-    const float r = size * 0.52f;
-    const float w = r * 2.0f + 8.0f * s + Measure(g_font, size, label).x;
-    if (!draw) return w;
-    const ImVec2 c(at.x + r, at.y + size * 0.55f);
-    dl->AddCircleFilled(c, r, Col(col));
+// A controller's round face button (0-3: A B X Y), centred on c.
+void Face(ImDrawList *dl, int i, ImVec2 c, float r, float s) {
+    static const ImVec4 *const col[4] = {&kPadA, &kPadB, &kPadX, &kPadY};
+    static const char *const letter[4] = {"A", "B", "X", "Y"};
+    dl->AddCircleFilled(c, r, Col(*col[i]));
     dl->AddCircle(c, r, Col(kWhite, 0.85f), 0, 1.5f * s);
-    const ImVec2 lt = Measure(g_bold, size * 0.72f, letter);
-    Text(dl, g_bold, size * 0.72f, ImVec2(c.x - lt.x * 0.5f, c.y - lt.y * 0.5f), kWhite, letter);
-    Text(dl, g_font, size, ImVec2(at.x + r * 2.0f + 8.0f * s, at.y), kWhite, label);
-    return w;
+    Centred(dl, g_bold, r * 1.25f, c, c, i == 3 ? kInk : kWhite, letter[i]);
 }
 
-// A shoulder-button tag (LB / RB) beside the tabs.
-float Shoulder(ImDrawList *dl, ImVec2 at, float h, const char *t, float s) {
-    const ImVec2 ts = Measure(g_bold, kSmallSize * s, t);
-    const float w = ts.x + 20.0f * s;
-    dl->AddRectFilled(at, ImVec2(at.x + w, at.y + h), Col(kSlate), h * 0.5f);
-    Text(dl, g_bold, kSmallSize * s, ImVec2(at.x + 10.0f * s, at.y + (h - ts.y) * 0.5f), kWhite, t);
-    return w;
-}
-
-bool Hover(ImVec2 a, ImVec2 b) { return ImGui::IsMouseHoveringRect(a, b, false); }
-bool Clicked(ImVec2 a, ImVec2 b) { return Hover(a, b) && ImGui::IsMouseClicked(ImGuiMouseButton_Left); }
+bool Hover(ImVec2 a, ImVec2 b) { return ImGui::IsMouseHoveringRect(a, b); }
 bool MouseMoved() {
     const ImVec2 d = ImGui::GetIO().MouseDelta;
     return d.x != 0.0f || d.y != 0.0f;
@@ -370,50 +425,221 @@ bool Pressed(ImGuiKey a, ImGuiKey b = ImGuiKey_None, ImGuiKey c = ImGuiKey_None)
            (c != ImGuiKey_None && ImGui::IsKeyPressed(c, true));
 }
 
-// One setting's line: label right-aligned at the middle, "< value >" to its right.
-void DrawItem(ImDrawList *dl, const Item &it, float x0, float x1, float y, bool on, float s, bool *hit_left,
-              bool *hit_right) {
-    const float h = kRowH * s, size = kRowSize * s, mid = x0 + (x1 - x0) * 0.47f;
-    const ImVec4 &ink = on ? kWhite : kInk;
-    if (on) dl->AddRectFilled(ImVec2(x0, y + 3.0f * s), ImVec2(x1, y + h - 3.0f * s), Col(kBar), h * 0.5f);
-    const ImVec2 ls = Measure(g_font, size, it.label);
-    Text(dl, g_font, size, ImVec2(mid - ls.x, y + (h - ls.y) * 0.5f), ink, it.label);
+// ---- the page: cards of rows, one control a row ----------------------------
+//
+// The controls of a frame are numbered as they are drawn: the page's rows from the top, then
+// the footer's buttons, then Close. g_sel[g_tab] is the one in focus.
 
-    // the value between its arrows
-    const float va = mid + 46.0f * s, vb = x1 - 34.0f * s, cy = y + h * 0.5f, ah = 20.0f * s;
-    const bool can_l = it.choices ? Step(it, -1, false) >= 0 : *it.value > 0;
-    const bool can_r = it.choices ? Step(it, +1, false) >= 0 : *it.value < 100;
-    const ImU32 arrow = on ? Col(kWhite) : Col(kBar);
-    Arrow(dl, ImVec2(va, cy), ah, -1, can_l ? arrow : (on ? Col(kWhite, 0.3f) : Col(kBar, 0.25f)));
-    Arrow(dl, ImVec2(vb, cy), ah, +1, can_r ? arrow : (on ? Col(kWhite, 0.3f) : Col(kBar, 0.25f)));
-    *hit_left = Clicked(ImVec2(va - 30.0f * s, y), ImVec2(va + 30.0f * s, y + h));
-    *hit_right = Clicked(ImVec2(va + 30.0f * s, y), ImVec2(vb + 30.0f * s, y + h));
-    if (it.choices) {
+struct Page {
+    ImDrawList *dl;
+    float s;
+    float x0, x1, y;         // the cards' sides; where the next row goes
+    float card_top;
+    int count;               // controls so far
+    bool input;              // no dialog, no open list, no box that waits for a button
+    bool up, down, left, right, accept, back;   // this frame's keys
+    bool reveal;             // keys moved the focus: scroll to it
+} g_page;
+constexpr float kCardPad = 26.0f;
+
+// The next control, a-b: whether it is in focus, and pressed (a click, or A / Enter in focus).
+struct Hit { bool on, press; };
+Hit Control(ImVec2 a, ImVec2 b) {
+    int &sel = g_sel[g_tab];
+    const int i = g_page.count++;
+    const bool hot = g_page.input && Hover(a, b), click = hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+    if (click || (hot && MouseMoved())) sel = i;
+    return Hit{sel == i, click || (g_page.input && g_page.accept && sel == i)};
+}
+
+// The focus ring, outside the control's edge.
+void Ring(ImDrawList *dl, ImVec2 a, ImVec2 b, float round, float s) {
+    const float o = 6.0f * s;
+    dl->AddRect(ImVec2(a.x - o, a.y - o), ImVec2(b.x + o, b.y + o), Col(kBar), round + o, 0, 4.0f * s);
+}
+
+void CardBegin(const char *title) {
+    Page &p = g_page;
+    p.dl->ChannelsSplit(2);
+    p.dl->ChannelsSetCurrent(1);   // the rows; the card goes behind them once its height is known
+    p.card_top = p.y;
+    const float x = p.x0 + kCardPad * p.s, size = kSmallSize * p.s;
+    p.y += 20.0f * p.s;
+    Text(p.dl, g_bold, size, ImVec2(x, p.y), kBurnt, title);
+    Dashed(p.dl, x + Measure(g_bold, size, title).x + 16.0f * p.s, p.x1 - kCardPad * p.s, p.y + size * 0.55f, p.s);
+    p.y += size + 26.0f * p.s;
+}
+void CardEnd() {
+    Page &p = g_page;
+    p.y += 4.0f * p.s;
+    p.dl->ChannelsSetCurrent(0);
+    const ImVec2 a(p.x0, p.card_top), b(p.x1, p.y);
+    p.dl->AddRectFilled(a, b, Col(kWhite, 0.62f), 18.0f * p.s);
+    p.dl->AddRect(a, b, Col(kSlate, 0.45f), 18.0f * p.s, 0, 1.5f * p.s);
+    p.dl->ChannelsMerge();
+    p.y += 18.0f * p.s;
+}
+
+// Small text the width of the card.
+void Note(const char *t) {
+    Page &p = g_page;
+    const float x = p.x0 + kCardPad * p.s, w = p.x1 - kCardPad * p.s - x;
+    Text(p.dl, g_font, kHelpSize * p.s, ImVec2(x, p.y), kInkDim, t, w);
+    p.y += Measure(g_font, kHelpSize * p.s, t, w).y + 20.0f * p.s;
+}
+
+// A row: its name with the explanation under it on the left, the control (w wide, 0: the whole
+// column) on the right, its place in *a, *b.
+Hit Row(const char *label, const char *help, float w, ImVec2 *a, ImVec2 *b) {
+    Page &p = g_page;
+    const float s = p.s, x = p.x0 + kCardPad * s, right = p.x1 - kCardPad * s, mid = x + (right - x) * 0.52f;
+    const float h = kControlH * s, wrap = mid - x - 30.0f * s, top = p.y;
+    *a = ImVec2(mid, top);
+    *b = ImVec2(w > 0.0f ? mid + w : right, top + h);
+    const Hit hit = Control(*a, *b);
+    const ImVec2 ls = Measure(g_font, kRowSize * s, label);
+    float bottom = top + h;
+    if (help) bottom = std::max(bottom, top + h * 0.5f + ls.y * 0.5f + 4.0f * s + Measure(g_font, kHelpSize * s, help, wrap).y);
+    if (hit.on)
+        p.dl->AddRectFilled(ImVec2(x - 14.0f * s, top - 9.0f * s), ImVec2(right + 14.0f * s, bottom + 9.0f * s),
+                            Col(kWhite, 0.75f), 14.0f * s);
+    Text(p.dl, g_font, kRowSize * s, ImVec2(x, top + (h - ls.y) * 0.5f), kInk, label);
+    if (help) Text(p.dl, g_font, kHelpSize * s, ImVec2(x, top + (h + ls.y) * 0.5f + 4.0f * s), kInkDim, help, wrap);
+    if (hit.on && p.reveal) {
+        // The first row of a card brings the card's title along.
+        const float from = top - (top - p.card_top < 140.0f * s ? top - p.card_top + 8.0f * s : 20.0f * s), to = bottom + 24.0f * s;
+        const float y0 = ImGui::GetWindowPos().y, y1 = y0 + ImGui::GetWindowHeight();
+        if (from < y0) ImGui::SetScrollY(ImGui::GetScrollY() + from - y0);
+        else if (to > y1) ImGui::SetScrollY(ImGui::GetScrollY() + to - y1);
+    }
+    p.y = bottom + 26.0f * s;
+    return hit;
+}
+
+void Field(ImVec2 a, ImVec2 b, bool on) {
+    const float s = g_page.s, r = 12.0f * s;
+    g_page.dl->AddRectFilled(a, b, Col(kWhite), r);
+    g_page.dl->AddRect(a, b, Col(kSlate), r, 0, 1.5f * s);
+    if (on) Ring(g_page.dl, a, b, r, s);
+}
+
+// A button drawn at a-b; face: the pad's button for it (0-3), shown when there is a pad, or -1.
+constexpr float kButtonPad = 22.0f;
+float ButtonWidth(const char *label, int face, float s) {
+    return Measure(g_font, kRowSize * s, label).x + (2.0f * kButtonPad + (face >= 0 && g_pad ? 42.0f : 0.0f)) * s;
+}
+void Button(ImDrawList *dl, ImVec2 a, ImVec2 b, const char *label, int face, bool primary, bool on, float s) {
+    const float r = 12.0f * s;
+    dl->AddRectFilled(a, b, primary ? Col(kBar) : Col(kWhite, on ? 1.0f : 0.75f), r);
+    if (!primary) dl->AddRect(a, b, Col(kSlate), r, 0, 1.5f * s);
+    if (on) Ring(dl, a, b, r, s);
+    if (face >= 0 && g_pad) {
+        Face(dl, face, ImVec2(a.x + (kButtonPad + 15.0f) * s, (a.y + b.y) * 0.5f), 16.0f * s, s);
+        a.x += 42.0f * s;
+    }
+    Centred(dl, g_font, kRowSize * s, a, b, primary ? kWhite : kInk, label);
+}
+
+// The open list of a setting (g_drop): its values, over everything.
+int g_drop_sel;
+ImVec2 g_drop_a, g_drop_b;   // the setting's field
+
+void DrawDrop(ImVec2 wp, ImVec2 we, float s, bool input) {
+    const Item &it = *g_drop;
+    const float rh = kControlH * s, pad = 8.0f * s, h = rh * float(it.count) + 2.0f * pad;
+    ImVec2 a(g_drop_a.x, g_drop_b.y + 8.0f * s);
+    if (a.y + h > we.y - pad) a.y = std::max(wp.y + pad, g_drop_a.y - 8.0f * s - h);
+    const ImVec2 b(g_drop_b.x, a.y + h);
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    dl->AddRectFilled(ImVec2(a.x + 4.0f * s, a.y + 6.0f * s), ImVec2(b.x + 4.0f * s, b.y + 6.0f * s), Col(kInk, 0.35f), 14.0f * s);
+    dl->AddRectFilled(a, b, Col(kWhite), 14.0f * s);
+    dl->AddRect(a, b, Col(kSlate), 14.0f * s, 0, 2.0f * s);
+    int pick = -1;
+    for (int i = 0; i < it.count; ++i) {
+        const ImVec2 ra(a.x + pad, a.y + pad + rh * float(i)), rb(b.x - pad, ra.y + rh);
+        const bool fits = !it.fits || it.fits(it.choices[i].value), hot = input && fits && Hover(ra, rb);
+        if (hot && MouseMoved()) g_drop_sel = i;
+        if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) pick = i;
+        const bool on = g_drop_sel == i;
+        if (on) dl->AddRectFilled(ra, rb, Col(kBar), 10.0f * s);
+        const float cy = (ra.y + rb.y) * 0.5f, cx = ra.x + 20.0f * s;
+        if (it.choices[i].value == *it.value) dl->AddCircleFilled(ImVec2(cx, cy), 6.0f * s, Col(on ? kWhite : kBar));
+        Text(dl, g_font, kRowSize * s, ImVec2(cx + 20.0f * s, cy - Measure(g_font, kRowSize * s, "A").y * 0.5f),
+             on ? kWhite : fits ? kInk : ImVec4(kInk.x, kInk.y, kInk.z, 0.45f), it.choices[i].label);
+    }
+    if (!input) return;
+    const int dir = Pressed(ImGuiKey_DownArrow, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown) -
+                    Pressed(ImGuiKey_UpArrow, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp);
+    if (dir) {
+        const int j = Step(it, g_drop_sel, dir, true);
+        if (j >= 0) g_drop_sel = j;
+    }
+    if (g_page.accept) pick = g_drop_sel;
+    if (pick >= 0) Set(it, pick);
+    if (pick >= 0 || g_page.back || (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !Hover(a, b))) g_drop = nullptr;
+}
+
+// One setting: a switch (off / on), a list (values), or the volume.
+void Setting(const Item &it) {
+    Page &p = g_page;
+    ImDrawList *dl = p.dl;
+    const float s = p.s, h = kControlH * s;
+    ImVec2 a, b;
+    const bool is_switch = it.choices == kOffOn;
+    const Hit hit = Row(it.label, it.help, is_switch ? 88.0f * s : 0.0f, &a, &b);
+    if (hit.on && p.input && (p.left || p.right)) Change(it, p.left ? -1 : +1, false);
+    if (is_switch) {
+        if (hit.press) Change(it, +1, true);
+        const bool lit = *it.value != 0;
+        a.y += 4.0f * s;
+        b.y -= 4.0f * s;
+        const float r = (b.y - a.y) * 0.5f;
+        dl->AddRectFilled(a, b, lit ? Col(kBar) : Col(kWhite), r);
+        if (!lit) dl->AddRect(a, b, Col(kSlate), r, 0, 2.5f * s);
+        dl->AddCircleFilled(ImVec2(lit ? b.x - r : a.x + r, a.y + r), r - 7.0f * s, Col(lit ? kWhite : kSlate));
+        if (hit.on) Ring(dl, a, b, r, s);
+    } else if (it.choices) {
+        if (hit.press) {
+            g_drop = &it;
+            g_drop_sel = std::max(0, IndexOf(it));
+            g_drop_a = a;
+            g_drop_b = b;
+        }
+        Field(a, b, hit.on);
         const int i = IndexOf(it);
-        const char *v = i >= 0 ? it.choices[i].label : "";
-        const ImVec2 vs = Measure(g_font, size, v);
-        Text(dl, g_font, size, ImVec2((va + vb - vs.x) * 0.5f, y + (h - vs.y) * 0.5f), ink, v);
+        const float size = kRowSize * s, bx = b.x - h, cy = a.y + h * 0.5f;
+        if (i >= 0) Text(dl, g_font, size, ImVec2(a.x + 18.0f * s, cy - Measure(g_font, size, "A").y * 0.5f), kInk, it.choices[i].label);
+        dl->AddRectFilled(ImVec2(bx, a.y), b, Col(kSlate), 12.0f * s, ImDrawFlags_RoundCornersRight);
+        dl->AddTriangleFilled(ImVec2(bx + h * 0.32f, cy - h * 0.12f), ImVec2(bx + h * 0.68f, cy - h * 0.12f),
+                              ImVec2(bx + h * 0.5f, cy + h * 0.16f), Col(kWhite));
     } else {
         // the volume as the game shows a rider's stats: a row of cells, then the number
+        static bool drag;
+        const float nw = Measure(g_font, kRowSize * s, "100%").x + 34.0f * s, x0 = a.x + 12.0f * s, x1 = b.x - nw;
+        if (hit.press && !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) Change(it, +1, true);
+        else if (hit.press) drag = true;
+        drag = drag && p.input && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        if (drag) {
+            const int v = std::clamp(int(std::lround((ImGui::GetIO().MousePos.x - x0) / (x1 - x0) * 20.0f)) * 5, 0, 100);
+            if (v != *it.value) { *it.value = v; Changed(); }
+        }
+        Field(a, b, hit.on);
+        const float cw = (x1 - x0) / 10.0f;
+        for (int k = 0; k < 10; ++k) {
+            const ImVec2 ca(x0 + float(k) * cw + 2.0f * s, a.y + 13.0f * s), cb(x0 + float(k + 1) * cw - 2.0f * s, b.y - 13.0f * s);
+            const float fill = std::clamp(float(*it.value) / 10.0f - float(k), 0.0f, 1.0f);
+            if (fill > 0.0f) dl->AddRectFilled(ca, ImVec2(ca.x + (cb.x - ca.x) * fill, cb.y), Col(kBar));
+            dl->AddRect(ca, cb, Col(fill > 0.0f ? kBar : kSlate), 0.0f, 0, 2.0f * s);
+        }
         char num[8];
         snprintf(num, sizeof num, "%d%%", *it.value);
-        const float nw = Measure(g_font, size, "100%").x, cells_a = va + 26.0f * s, cells_b = vb - 30.0f * s - nw;
-        const int n = 10, lit = (*it.value + 5) / 10;
-        const float cw = (cells_b - cells_a) / n, ch = h * 0.42f;
-        for (int k = 0; k < n; ++k) {
-            const ImVec2 a(cells_a + k * cw + 2.0f * s, cy - ch * 0.5f), b(cells_a + (k + 1) * cw - 2.0f * s, cy + ch * 0.5f);
-            if (k < lit)
-                dl->AddRectFilled(a, b, on ? Col(kWhite) : Col(kBar), 3.0f * s);
-            else
-                dl->AddRect(a, b, on ? Col(kWhite, 0.7f) : Col(kInkDim, 0.6f), 3.0f * s, 0, 2.0f * s);
-        }
-        const ImVec2 ns = Measure(g_font, size, num);
-        Text(dl, g_font, size, ImVec2(vb - 22.0f * s - ns.x, y + (h - ns.y) * 0.5f), ink, num);
+        const ImVec2 ns = Measure(g_font, kRowSize * s, num);
+        Text(dl, g_font, kRowSize * s, ImVec2(b.x - 16.0f * s - ns.x, a.y + (h - ns.y) * 0.5f), kInk, num);
     }
 }
 
-// The keyboard tab: the toolkit's key map (input/keyboard.c) in three groups, a heading over each,
-// the keys in one column and the controller part they stand for in the next.
+// The keyboard page: the toolkit's key map (input/keyboard.c) in three cards, the keys and the
+// controller part they stand for, two a line.
 struct KeyLine {
     const char *keys, *pad;
 };
@@ -423,99 +649,69 @@ struct KeyGroup {
     int count;
 };
 const KeyGroup kKeyGroups[] = {
-    {"Sticks",
+    {"STICKS",
      {{"W  A  S  D", "Left stick"},
       {"Keypad 8 4 2 6", "Left stick"},
       {"I  J  K  L", "Right stick"},
       {"Shift", "Left stick click"},
       {"Ctrl", "Right stick click"}},
      5},
-    {"Buttons",
+    {"BUTTONS",
      {{"Z", "A"}, {"X", "B"}, {"C", "X"}, {"V", "Y"}, {"Enter", "Start"}, {"Backspace", "Back"}},
      6},
-    {"Shoulders and d-pad",
+    {"SHOULDERS AND D-PAD",
      {{"Q", "White"}, {"E", "Black"}, {"1", "Left trigger"}, {"3", "Right trigger"}, {"Arrow keys", "D-pad"}},
      5},
 };
 
-void DrawKeys(ImDrawList *dl, float x0, float x1, float y, float s) {
-    const float size = kSmallSize * s, lh = size * 1.6f;
-    const float at[3] = {0.0f, 0.40f, 0.65f};   // the sticks' lines are the longest
-    for (int g = 0; g < 3; ++g) {
-        const KeyGroup &kg = kKeyGroups[g];
-        const float x = x0 + (x1 - x0) * at[g];
-        float kw = 0.0f;   // the group's widest key: the controller names line up after it
-        for (int i = 0; i < kg.count; ++i) kw = std::max(kw, Measure(g_bold, size, kg.lines[i].keys).x);
-        Text(dl, g_bold, size, ImVec2(x, y), kBar, kg.title);
-        for (int i = 0; i < kg.count; ++i) {
-            const float yy = y + lh * float(i + 1) + 6.0f * s;
-            Text(dl, g_bold, size, ImVec2(x, yy), kInk, kg.lines[i].keys);
-            Text(dl, g_font, size, ImVec2(x + kw + 22.0f * s, yy), kInkDim, kg.lines[i].pad);
+void DrawKeys() {
+    Page &p = g_page;
+    const float s = p.s, size = kHelpSize * s, lh = 44.0f * s, half = (p.x1 - p.x0 - 2.0f * kCardPad * s) * 0.5f;
+    for (const KeyGroup &g : kKeyGroups) {
+        CardBegin(g.title);
+        for (int i = 0; i < g.count; ++i) {
+            const float x = p.x0 + kCardPad * s + half * float(i % 2), y = p.y + lh * float(i / 2);
+            Text(p.dl, g_bold, size, ImVec2(x, y), kInk, g.lines[i].keys);
+            Text(p.dl, g_font, size, ImVec2(x + half * 0.46f, y), kInkDim, g.lines[i].pad);
         }
+        p.y += lh * float((g.count + 1) / 2) + 6.0f * s;
+        CardEnd();
     }
+    Note("The keyboard plays as the controller: player 1, or player 2 with F1 > Controls > Keyboard.");
 }
 
 // ---- F1 > Controls: a profile (Xbox, PS2, Custom) and its buttons, one box an action --------------
 //
-// The page's controls in order: the three profiles, Reset, Vibration, Keyboard, then the actions (SSX3_ACT_*)
-// in three cards. A box takes the buttons pressed next (several held together: any of them does it).
-constexpr int kCtlProfiles = 0, kCtlReset = 3, kCtlVibration = 4, kCtlKeyboard = 5, kCtlActions = 6,
-              kCtlCount = kCtlActions + SSX3_ACT_COUNT;
-int g_cfocus = kCtlActions;
-int g_listen = -1;          // the action whose box waits for buttons, or -1
+// A box takes the buttons pressed next (several held together: any of them does it).
 bool g_listen_armed;        // the buttons that started it are up
 int g_listen_bits;          // pressed since
 uint64_t g_listen_t0;
 
-const char *kCtlHelp[] = {
-    "Xbox: the game's own buttons. PS2: the grabs on the shoulders (L1 LB, L2 LT, R1 RB, R2 RT). Custom: "
-    "empty, yours to fill. All three can be changed.",
-    "Puts this profile's buttons back as they came. Custom: empty again.",
-    "The controller rumbles when the game asks for it.",
-    "Player 1: the keyboard and controller 1 both play player 1. Player 2: the keyboard is player 2 (two "
-    "players with one controller); player 1 then needs a controller.",
-};
-
-// The buttons of bits, as the pad shows them: coloured round face buttons, slate shoulder tags.
-// Returns the width; draw = false only measures.
-float DrawBits(ImDrawList *dl, int bits, ImVec2 at, float h, float s, bool on, bool draw = true) {
+// The buttons of bits, as the pad shows them, from x around the line cy.
+void DrawBits(ImDrawList *dl, int bits, float x, float cy, float s) {
     static const char *const names[8] = {"A", "B", "X", "Y", "LB", "RB", "LT", "RT"};
-    static const ImVec4 *const face[4] = {&kPadA, &kPadB, &kPadX, &kPadY};
-    float x = at.x;
-    bool first = true;
+    const float r = 18.0f * s, size = kSmallSize * s;
     if (!bits) {
-        const ImVec2 ts = Measure(g_font, h * 0.8f, "none");
-        if (draw) Text(dl, g_font, h * 0.8f, ImVec2(x, at.y + (h - ts.y) * 0.5f), on ? kWhite : kInkDim, "none");
-        return ts.x;
+        Text(dl, g_font, kRowSize * s, ImVec2(x, cy - Measure(g_font, kRowSize * s, "A").y * 0.5f), kInkDim, "none");
+        return;
     }
+    bool first = true;
     for (int i = 0; i < 8; ++i) {
         if (!((bits >> i) & 1)) continue;
         if (!first) {
-            const ImVec2 ts = Measure(g_font, h * 0.7f, "/");
-            if (draw) Text(dl, g_font, h * 0.7f, ImVec2(x + 6.0f * s, at.y + (h - ts.y) * 0.5f), on ? kWhite : kInkDim, "/");
-            x += ts.x + 12.0f * s;
+            Centred(dl, g_font, size, ImVec2(x, cy), ImVec2(x + 20.0f * s, cy), kInkDim, "/");
+            x += 20.0f * s;
         }
         first = false;
-        const ImVec2 ts = Measure(g_bold, h * 0.6f, names[i]);
+        const float w = i < 4 ? r * 2.0f : Measure(g_bold, size, names[i]).x + 24.0f * s;
         if (i < 4) {
-            const float r = h * 0.5f;
-            if (draw) {
-                const ImVec2 c(x + r, at.y + r);
-                dl->AddCircleFilled(c, r, Col(*face[i]));
-                dl->AddCircle(c, r, Col(kWhite, 0.85f), 0, 1.5f * s);
-                Text(dl, g_bold, h * 0.6f, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), kWhite, names[i]);
-            }
-            x += r * 2.0f;
+            Face(dl, i, ImVec2(x + r, cy), r, s);
         } else {
-            const float w = ts.x + 18.0f * s;
-            if (draw) {
-                dl->AddRectFilled(ImVec2(x, at.y), ImVec2(x + w, at.y + h), Col(on ? kInk : kSlate), h * 0.5f);
-                Text(dl, g_bold, h * 0.6f, ImVec2(x + 9.0f * s, at.y + (h - ts.y) * 0.5f), kWhite, names[i]);
-            }
-            x += w;
+            dl->AddRectFilled(ImVec2(x, cy - r), ImVec2(x + w, cy + r), Col(kSlate), r);
+            Centred(dl, g_bold, size, ImVec2(x, cy), ImVec2(x + w, cy), kWhite, names[i]);
         }
+        x += w;
     }
-    return x - at.x;
 }
 
 // The buttons held now, as SSX3_BTN_* bits: the first controller, and the keys that play as them
@@ -572,154 +768,56 @@ void PollListen() {
     }
 }
 
-// The nearest control that way (dx or dy -1 / +1) from the focused one.
-int NavMove(const ImVec2 *c, int cur, int dx, int dy) {
-    int best = cur;
-    float best_d = FLT_MAX;
-    for (int i = 0; i < kCtlCount; ++i) {
-        const float ax = c[i].x - c[cur].x, ay = c[i].y - c[cur].y;
-        const float along = dx ? ax * float(dx) : ay * float(dy), across = std::fabs(dx ? ay : ax);
-        if (i == cur || along <= 1.0f) continue;
-        const float d = along + across * 3.0f;
-        if (d < best_d) { best_d = d; best = i; }
-    }
-    return best;
-}
-
-// The page in the list's place; returns the focused control's explanation.
-const char *DrawControls(ImDrawList *dl, float x0, float x1, float y0, float h, float s, bool input) {
+void DrawControls(const Tab &tab) {
+    Page &p = g_page;
     Ssx3Settings &st = S();
     int *binds = st.binds[st.controls_profile];
-    const float size = kSmallSize * s, ph = 46.0f * s;
-    ImVec2 lo[kCtlCount], hi[kCtlCount], mid[kCtlCount];
-    int clicked = -1, rclicked = -1;
-    auto box = [&](int i, ImVec2 a, ImVec2 b) {
-        lo[i] = a;
-        hi[i] = b;
-        mid[i] = ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
-        if (!input) return;
-        if (Hover(a, b)) {
-            if (MouseMoved()) g_cfocus = i;
-            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) clicked = i;
-            if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) rclicked = i;
-        }
-    };
-    auto pill = [&](int i, float x, const char *t, bool chosen) {
-        const ImVec2 ts = Measure(g_font, size, t);
-        const ImVec2 a(x, y0), b(x + ts.x + 40.0f * s, y0 + ph);
-        box(i, a, b);
-        dl->AddRectFilled(a, b, chosen ? Col(kBar) : Col(kWhite, 0.55f), ph * 0.5f);
-        if (g_cfocus == i) dl->AddRect(a, b, Col(chosen ? kInk : kBar), ph * 0.5f, 0, 3.0f * s);
-        Text(dl, g_font, size, ImVec2(a.x + 20.0f * s, a.y + (ph - ts.y) * 0.5f), chosen ? kWhite : kInk, t);
-        return b.x;
-    };
+    const float s = p.s;
+    ImVec2 a, b;
 
-    // The top line: Profile [Xbox] [PS2] [Custom] .......... [Reset] [Vibration: On]
-    {
-        const ImVec2 ls = Measure(g_bold, size, "Profile");
-        Text(dl, g_bold, size, ImVec2(x0 + 14.0f * s, y0 + (ph - ls.y) * 0.5f), kBar, "Profile");
-        float x = x0 + 14.0f * s + ls.x + 18.0f * s;
-        for (int p = 0; p < SSX3_PROFILE_COUNT; ++p)
-            x = pill(kCtlProfiles + p, x, ssx3_profile_names[p], st.controls_profile == p) + 10.0f * s;
-        const char *vib = st.vibration ? "Vibration: on" : "Vibration: off";
-        const char *kb = st.keyboard_player ? "Keyboard: player 2" : "Keyboard: player 1";
-        const float vw = Measure(g_font, size, vib).x + 40.0f * s, rw = Measure(g_font, size, "Reset").x + 40.0f * s;
-        const float kw = Measure(g_font, size, kb).x + 40.0f * s;
-        pill(kCtlVibration, x1 - vw, vib, false);
-        pill(kCtlKeyboard, x1 - vw - 10.0f * s - kw, kb, false);
-        pill(kCtlReset, x1 - vw - kw - 20.0f * s - rw, "Reset", false);
+    CardBegin("PROFILE");
+    Setting(tab.items[0]);
+    const Hit reset = Row("Reset profile", "Puts this profile's buttons back as they came. Custom: empty again.",
+                          ButtonWidth("Reset", -1, s), &a, &b);
+    if (reset.press) {
+        int def[SSX3_ACT_COUNT];
+        ssx3_controls_preset(st.controls_profile, def);
+        if (memcmp(def, binds, sizeof def)) { memcpy(binds, def, sizeof def); Changed(); }
     }
+    Button(p.dl, a, b, "Reset", -1, false, reset.on, s);
+    CardEnd();
 
-    // Three cards: Riding, Grabs, Punch.
-    struct Card { const char *title; int first, count; float w; };
-    const Card cards[3] = {{"Riding", SSX3_ACT_JUMP, 4, 0.37f},
-                           {"Grabs", SSX3_ACT_METHOD, 4, 0.37f},
-                           {"Punch, recover", SSX3_ACT_PUNCH_L, 3, 0.26f}};
-    const float gap = 16.0f * s, cy0 = y0 + ph + 18.0f * s, cy1 = y0 + h, cw_all = x1 - x0 - 2.0f * gap;
-    const float rh = (cy1 - cy0 - 44.0f * s) / 4.0f, bh = std::min(rh - 12.0f * s, 40.0f * s);
-    float cx = x0;
-    for (const Card &c : cards) {
-        const float cw = cw_all * c.w;
-        dl->AddRectFilled(ImVec2(cx, cy0), ImVec2(cx + cw, cy1), Col(kWhite, 0.45f), 18.0f * s);
-        Text(dl, g_bold, size, ImVec2(cx + 18.0f * s, cy0 + 8.0f * s), kBar, c.title);
-        for (int k = 0; k < c.count; ++k) {
-            const int act = c.first + k, i = kCtlActions + act;
-            const float ry = cy0 + 40.0f * s + k * rh;
-            const char *label = ssx3_action_names[act];
-            if (act == SSX3_ACT_PUNCH_L || act == SSX3_ACT_PUNCH_R) label = k ? "Right" : "Left";
-            const ImVec2 ls = Measure(g_font, size, label);
-            Text(dl, g_font, size, ImVec2(cx + 18.0f * s, ry + (rh - ls.y) * 0.5f), kInk, label);
-            const float bx0 = cx + cw * (c.first == SSX3_ACT_PUNCH_L ? 0.40f : 0.46f), bx1 = cx + cw - 14.0f * s;
-            const ImVec2 a(bx0, ry + (rh - bh) * 0.5f), b(bx1, ry + (rh + bh) * 0.5f);
-            box(i, a, b);
-            const bool waiting = g_listen == act, on = g_cfocus == i;
-            dl->AddRectFilled(a, b, waiting ? Col(kBar) : on ? Col(kBar, 0.85f) : Col(kWhite, 0.8f), bh * 0.5f);
-            if (waiting) {
-                const float pulse = 0.55f + 0.45f * std::sin(float(SDL_GetTicks() % 100000) * 0.008f);
-                const char *t = g_listen_bits ? "let go..." : "press...";
-                const ImVec2 ts = Measure(g_font, size, t);
-                Text(dl, g_font, size, ImVec2((a.x + b.x - ts.x) * 0.5f, a.y + (bh - ts.y) * 0.5f), ImVec4(1, 1, 1, pulse), t);
+    static const struct { const char *title, *note; int first, count; } cards[3] = {
+        {"RIDING", "Press A or click, then the new button. Right click: none.", SSX3_ACT_JUMP, 4},
+        {"GRABS", "Two grabs together make combos and ubers.", SSX3_ACT_METHOD, 4},
+        {"PUNCH, RECOVER", "Recover gets you up after a fall; cleared, it is Boost's button.", SSX3_ACT_PUNCH_L, 3}};
+    for (const auto &c : cards) {
+        CardBegin(c.title);
+        Note(c.note);
+        for (int act = c.first; act < c.first + c.count; ++act) {
+            const Hit hit = Row(ssx3_action_names[act], nullptr, 0.0f, &a, &b);
+            if (hit.press) Listen(act);
+            if (p.input && binds[act] && Hover(a, b) && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+                binds[act] = 0;
+                Changed();
+            }
+            Field(a, b, hit.on);
+            const float x = a.x + 18.0f * s, cy = (a.y + b.y) * 0.5f;
+            if (g_listen == act) {
+                p.dl->AddRectFilled(a, b, Col(kBar), 12.0f * s);
+                Text(p.dl, g_font, kRowSize * s, ImVec2(x, cy - Measure(g_font, kRowSize * s, "A").y * 0.5f),
+                     kWhite, g_listen_bits ? "let go..." : "press...");
             } else {
                 // Recover without buttons of its own is on boost's: shown so.
-                const int bits = act == SSX3_ACT_RECOVER && !binds[act] ? binds[SSX3_ACT_BOOST] : binds[act];
-                const float gh = bh - 10.0f * s, w = DrawBits(dl, bits, ImVec2(0, 0), gh, s, on, false);
-                DrawBits(dl, bits, ImVec2((a.x + b.x - w) * 0.5f, a.y + 5.0f * s), gh, s, on);
+                DrawBits(p.dl, act == SSX3_ACT_RECOVER && !binds[act] ? binds[SSX3_ACT_BOOST] : binds[act], x, cy, s);
             }
         }
-        cx += cw + gap;
+        CardEnd();
     }
 
-    // Mouse and keys.
-    if (input) {
-        auto activate = [&](int i) {
-            if (i < kCtlReset) {
-                if (st.controls_profile != i) { st.controls_profile = i; Changed(); }
-            } else if (i == kCtlReset) {
-                int def[SSX3_ACT_COUNT];
-                ssx3_controls_preset(st.controls_profile, def);
-                if (memcmp(def, binds, sizeof def)) { memcpy(binds, def, sizeof def); Changed(); }
-            } else if (i == kCtlVibration) {
-                st.vibration = !st.vibration;
-                Changed();
-            } else if (i == kCtlKeyboard) {
-                st.keyboard_player = !st.keyboard_player;
-                Changed();
-            } else {
-                Listen(i - kCtlActions);
-            }
-        };
-        if (clicked >= 0) { g_cfocus = clicked; activate(clicked); }
-        if (rclicked >= kCtlActions && binds[rclicked - kCtlActions]) {   // right click: no button
-            binds[rclicked - kCtlActions] = 0;
-            Changed();
-        }
-        const bool up = Pressed(ImGuiKey_UpArrow, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp);
-        const bool down = Pressed(ImGuiKey_DownArrow, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown);
-        const bool left = Pressed(ImGuiKey_LeftArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft);
-        const bool right = Pressed(ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight);
-        if (up || down || left || right)
-            g_cfocus = NavMove(mid, g_cfocus, left ? -1 : right ? 1 : 0, up ? -1 : down ? 1 : 0);
-        if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
-            ImGui::IsKeyPressed(ImGuiKey_Space, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false))
-            activate(g_cfocus);
-    }
-
-    static char help[400];
-    if (g_listen >= 0) {
-        snprintf(help, sizeof help,
-                 "Press the button for %s; hold two to use either. Back or Backspace: none. Start or Esc: cancel.",
-                 ssx3_action_names[g_listen]);
-    } else if (g_cfocus >= kCtlActions) {
-        const int act = g_cfocus - kCtlActions;
-        snprintf(help, sizeof help, "%s: press A or click, then the new button. Right click clears it.%s",
-                 ssx3_action_names[act],
-                 act >= SSX3_ACT_METHOD && act <= SSX3_ACT_INDY ? " Two grabs together make combos and ubers."
-                 : act == SSX3_ACT_RECOVER ? " Recover gets you up after a fall; cleared, it is Boost's button."
-                                           : "");
-    } else {
-        snprintf(help, sizeof help, "%s", kCtlHelp[g_cfocus < kCtlReset ? 0 : g_cfocus - kCtlReset + 1]);
-    }
-    return help;
+    CardBegin("OPTIONS");
+    for (int i = 1; i < tab.count; ++i) Setting(tab.items[i]);
+    CardEnd();
 }
 
 void Ask(bool restart) {
@@ -727,36 +825,66 @@ void Ask(bool restart) {
     g_confirm_restart = restart;
     g_confirm_sel = 1;
 }
-void Confirmed() {
-    void (*fn)(void) = g_confirm_restart ? g_restart : g_quit;
-    if (fn) fn();
+
+// "Quit SSX 3?" (or "Restart SSX 3?") over the menu: two buttons, Cancel first in focus.
+void DrawConfirm(ImVec2 wp, ImVec2 we, float s, bool input) {
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    dl->AddRectFilled(wp, we, Col(ImVec4(0.02f, 0.06f, 0.12f, 0.6f)), 22.0f * s);
+    const float w = 660.0f * s, h = 270.0f * s, x = (wp.x + we.x - w) * 0.5f, y = (wp.y + we.y - h) * 0.5f;
+    Shaded(dl, ImVec2(x, y), ImVec2(x + w, y + h), kSkyTL, kSkyBR, 22.0f * s, 0, ImVec2(1, 1));
+    Text(dl, g_bold, kTitleSize * s * 0.8f, ImVec2(x + 40.0f * s, y + 30.0f * s), kInk,
+         g_confirm_restart ? "Restart SSX 3?" : "Quit SSX 3?");
+    Text(dl, g_font, kHelpSize * s, ImVec2(x + 40.0f * s, y + 96.0f * s), kInkDim, "Progress since the last save is lost.");
+    const char *names[2] = {g_confirm_restart ? "Restart game" : "Quit game", "Cancel"};
+    int pick = input && g_page.accept ? g_confirm_sel : input && g_page.back ? 1 : -1;
+    float bx = x + 40.0f * s;
+    for (int i = 0; i < 2; ++i) {
+        const ImVec2 a(bx, y + h - (kControlH + 38.0f) * s), b(bx + ButtonWidth(names[i], -1, s), a.y + kControlH * s);
+        const bool hot = input && Hover(a, b);
+        if (hot && MouseMoved()) g_confirm_sel = i;
+        if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) pick = i;
+        Button(dl, a, b, names[i], -1, i == 0, g_confirm_sel == i, s);
+        bx = b.x + 24.0f * s;
+    }
+    if (input && (g_page.left || g_page.right || g_page.up || g_page.down)) g_confirm_sel ^= 1;
+    if (pick < 0) return;
+    g_confirm = false;
+    if (pick == 0) {
+        if (void (*fn)(void) = g_confirm_restart ? g_restart : g_quit) fn();
+    }
 }
 
-// "Quit SSX 3?" (or "Restart SSX 3?") over the panel: two lines, the chosen one on the bar.
-void DrawConfirm(ImDrawList *dl, ImVec2 wp, ImVec2 we, float s) {
-    dl->AddRectFilled(wp, we, Col(ImVec4(0.02f, 0.06f, 0.12f, 0.55f)), 22.0f * s);
-    const float w = 640.0f * s, h = 330.0f * s, x = (wp.x + we.x - w) * 0.5f, y = (wp.y + we.y - h) * 0.5f;
-    const int v0 = dl->VtxBuffer.Size;
-    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), Col(kWhite), 22.0f * s);
-    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(x, y), ImVec2(x + w, y + h),
-                                                  Col(kSkyTL), Col(kSkyBR));
-    Text(dl, g_bold, kTitleSize * s * 0.8f, ImVec2(x + 40.0f * s, y + 26.0f * s), kInk,
-         g_confirm_restart ? "Restart SSX 3?" : "Quit SSX 3?");
-    Text(dl, g_font, kHelpSize * s, ImVec2(x + 40.0f * s, y + 94.0f * s), kInkDim,
-         "Progress since the last save is lost.");
-    const char *rows[2] = {g_confirm_restart ? "Restart game" : "Quit game", "Cancel"};
-    for (int i = 0; i < 2; ++i) {
-        const float ry = y + 150.0f * s + i * kRowH * s, rh = kRowH * s;
-        const ImVec2 a(x + 30.0f * s, ry), b(x + w - 30.0f * s, ry + rh);
-        if (Hover(a, b) && MouseMoved()) g_confirm_sel = i;
-        if (g_confirm_sel == i) dl->AddRectFilled(ImVec2(a.x, a.y + 3.0f * s), ImVec2(b.x, b.y - 3.0f * s), Col(kBar), rh * 0.5f);
-        const ImVec2 ts = Measure(g_font, kRowSize * s, rows[i]);
-        Text(dl, g_font, kRowSize * s, ImVec2((a.x + b.x - ts.x) * 0.5f, ry + (rh - ts.y) * 0.5f),
-             g_confirm_sel == i ? kWhite : kInk, rows[i]);
-        if (Clicked(a, b)) {
-            if (i == 0) Confirmed();
-            g_confirm = false;
-        }
+// The left column: the logo tile and name, a line per page, the keys that drive the menu.
+void DrawSidebar(ImDrawList *dl, const Tab *tabs, int ntabs, ImVec2 wp, ImVec2 we, float s) {
+    const float cx = (wp.x + we.x) * 0.5f, t = 38.0f * s, ty = wp.y + 72.0f * s, x0 = wp.x + 28.0f * s, x1 = we.x - 22.0f * s;
+    Shaded(dl, wp, we, kSideT, kSideB, 22.0f * s, ImDrawFlags_RoundCornersLeft, ImVec2(0, 1));
+    Shaded(dl, ImVec2(cx - t, ty - t), ImVec2(cx + t, ty + t), kBand, kBar, 18.0f * s, 0, ImVec2(0, 1));
+    Glyph(dl, 1, ImVec2(cx, ty), t * 0.6f, Col(kWhite), 3.2f * s);
+    Centred(dl, g_bold, 42.0f * s, ImVec2(cx, ty + 70.0f * s), ImVec2(cx, ty + 70.0f * s), kWhite, "SSX 3");
+    Centred(dl, g_font, 20.0f * s, ImVec2(cx, ty + 106.0f * s), ImVec2(cx, ty + 106.0f * s), kIce, "S E T T I N G S");
+
+    float y = ty + 146.0f * s;
+    for (int i = 0; i < ntabs; ++i) {
+        const ImVec2 a(x0, y), b(x1, y + 60.0f * s);
+        const bool hot = g_page.input && Hover(a, b);
+        if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) g_tab = i;
+        if (g_tab == i) dl->AddRectFilled(a, b, Col(kBar), 16.0f * s);
+        else if (hot) dl->AddRectFilled(a, b, Col(kWhite, 0.14f), 16.0f * s);
+        const float cy = (a.y + b.y) * 0.5f, size = kRowSize * s;
+        Glyph(dl, i, ImVec2(a.x + 36.0f * s, cy), 14.0f * s, Col(kWhite), 2.4f * s);
+        Text(dl, g_font, size, ImVec2(a.x + 68.0f * s, cy - Measure(g_font, size, "A").y * 0.5f), kWhite, tabs[i].name);
+        y = b.y + 8.0f * s;
+    }
+
+    static const char *const hints[3][2] = {{"F1 / Esc", "close"}, {"Back + Start", "controller"}, {"LB / RB, Tab", "pages"}};
+    const float size = kSmallSize * s, lh = 34.0f * s;
+    const ImVec2 a(x0, we.y - 34.0f * s - 3.0f * lh - 24.0f * s), b(x1, we.y - 34.0f * s);
+    dl->AddRectFilled(a, b, Col(kWhite, 0.08f), 14.0f * s);
+    dl->AddRect(a, b, Col(kIce, 0.45f), 14.0f * s, 0, 1.5f * s);
+    for (int i = 0; i < 3; ++i) {
+        const ImVec2 at(a.x + 16.0f * s, a.y + 12.0f * s + lh * float(i));
+        Text(dl, g_bold, size, at, kWhite, hints[i][0]);
+        Text(dl, g_font, size, ImVec2(at.x + Measure(g_bold, size, hints[i][0]).x + 10.0f * s, at.y), kIce, hints[i][1]);
     }
 }
 
@@ -767,193 +895,133 @@ void DrawMenu() {
     const Tab *tabs = Tabs(&ntabs);
     g_tab = std::clamp(g_tab, 0, ntabs - 1);
 
-    // Geometry, top to bottom (design pixels x s).
-    const float W = std::min(1200.0f * s, io.DisplaySize.x * 0.96f);
-    const float head = 100.0f * s, tabs_y = head + 24.0f * s, tabs_h = 50.0f * s;
-    const float list_y = tabs_y + tabs_h + 22.0f * s, list_h = kListRows * kRowH * s;
-    const float strip_y = list_y + list_h + 16.0f * s, strip_h = 150.0f * s;
-    const float H = strip_y + strip_h + 44.0f * s;
+    // The keys and the controller. A dialog, an open list or a box that waits for a button has
+    // them to itself, from the frame after it came up.
+    Page &p = g_page;
+    p.up = Pressed(ImGuiKey_UpArrow, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp);
+    p.down = Pressed(ImGuiKey_DownArrow, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown);
+    p.left = Pressed(ImGuiKey_LeftArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft);
+    p.right = Pressed(ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight);
+    p.accept = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
+               ImGui::IsKeyPressed(ImGuiKey_Space, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false);
+    p.back = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+    const bool confirm = g_confirm, drop = g_drop != nullptr, listening = g_listen >= 0;
+    if (listening) PollListen();
+    p.input = !confirm && !drop && !listening;
+    if (p.input && (p.accept || p.left || p.right)) p.reveal = true;   // the wheel may have moved it out of view
+    static ImVec2 last;   // the window got another size (Display mode, a drag): the rows moved
+    if (last.x != io.DisplaySize.x || last.y != io.DisplaySize.y) p.reveal = true;
+    last = io.DisplaySize;
+    p.s = s;
+    p.count = 0;
 
-    ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - W) * 0.5f, (io.DisplaySize.y - H) * 0.5f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(W, H), ImGuiCond_Always);
+    const ImVec2 size(std::min(1500.0f * s, io.DisplaySize.x * 0.96f), std::min(1080.0f * s, io.DisplaySize.y * 0.96f));
+    const ImVec2 wp((io.DisplaySize.x - size.x) * 0.5f, (io.DisplaySize.y - size.y) * 0.5f), we(wp.x + size.x, wp.y + size.y);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
+                                   ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav |
+                                   ImGuiWindowFlags_NoBackground;
+    ImGui::SetNextWindowPos(wp, ImGuiCond_Always);
+    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
-    ImGui::Begin("##ssx3_settings", nullptr,
-                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
-                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings |
-                     ImGuiWindowFlags_NoNav);
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 12.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 6.0f * s);
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, kSlate);
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, kBar);
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, kBar);
+    ImGui::Begin("##ssx3_settings", nullptr, flags | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    const ImVec2 wp = ImGui::GetWindowPos(), we(wp.x + W, wp.y + H);
-    const float L = wp.x + 76.0f * s, R = we.x - 56.0f * s;
-
-    // Panel, header, band.
-    {
-        int v0 = dl->VtxBuffer.Size;
-        dl->AddRectFilled(wp, we, Col(kWhite), 22.0f * s);
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, wp, we, Col(kSkyTL), Col(kSkyBR));
-        v0 = dl->VtxBuffer.Size;
-        dl->AddRectFilled(wp, ImVec2(we.x, wp.y + head), Col(kWhite), 22.0f * s, ImDrawFlags_RoundCornersTop);
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, wp, ImVec2(we.x, wp.y),
-                                                      Col(kHeadL), Col(kHeadR));
-    }
+    const float side = wp.x + 330.0f * s, L = side + 40.0f * s, R = we.x - 40.0f * s;
+    Shaded(dl, wp, we, kSkyTL, kSkyBR, 22.0f * s, 0, ImVec2(1, 1));
+    DrawSidebar(dl, tabs, ntabs, wp, ImVec2(side, we.y), s);
+    dl->AddRect(ImVec2(wp.x + s, wp.y + s), ImVec2(we.x - s, we.y - s), Col(kSideB, 0.6f), 21.0f * s, 0, 2.0f * s);
     Band(dl, wp, we, s);
 
-    // Title, its line to the edge, the dashed rule.
-    {
-        const char *title = "\xE2\x80\xA2 Settings";
-        const float ts = kTitleSize * s;
-        const ImVec2 sz = Measure(g_bold, ts, title), at(L, wp.y + (head - sz.y) * 0.5f);
-        Text(dl, g_bold, ts, ImVec2(at.x + 2.0f * s, at.y + 2.0f * s), ImVec4(0, 0, 0, 0.30f), title);
-        Text(dl, g_bold, ts, at, kWhite, title);
-        const float ly = at.y + sz.y * 0.60f;
-        dl->AddRectFilled(ImVec2(at.x + sz.x + 24.0f * s, ly), ImVec2(we.x, ly + 2.0f * s), Col(kWhite, 0.9f));
-        Dashed(dl, ImVec2(L - 14.0f * s, wp.y + head), ImVec2(we.x - 24.0f * s, 0.0f), s);
-    }
-
-    // Tabs: LB, the names (the open one on the bar), RB; a restart tag at the right.
-    {
-        const float y = wp.y + tabs_y, size = kTabSize * s;
-        float x = L;
-        x += Shoulder(dl, ImVec2(x, y + 8.0f * s), tabs_h - 16.0f * s, "LB", s) + 12.0f * s;
-        for (int i = 0; i < ntabs; ++i) {
-            const ImVec2 ts = Measure(g_font, size, tabs[i].name);
-            const ImVec2 a(x, y), b(x + ts.x + 36.0f * s, y + tabs_h);
-            const bool on = g_tab == i;
-            if (on)
-                dl->AddRectFilled(a, b, Col(kBar), tabs_h * 0.5f);
-            else if (!g_confirm && Hover(a, b))
-                dl->AddRectFilled(a, b, Col(kWhite, 0.5f), tabs_h * 0.5f);
-            Text(dl, g_font, size, ImVec2(x + 18.0f * s, y + (tabs_h - ts.y) * 0.5f), on ? kWhite : kInk,
-                 tabs[i].name);
-            if (!g_confirm && Clicked(a, b)) g_tab = i;
-            x = b.x + 6.0f * s;
-        }
-        Shoulder(dl, ImVec2(x + 6.0f * s, y + 8.0f * s), tabs_h - 16.0f * s, "RB", s);
-        if (g_restart_needed) {   // a button: restarts the game (asked first)
-            const char *t = "Restart to apply";
-            const ImVec2 ts = Measure(g_font, kSmallSize * s, t);
-            const ImVec2 a(R - ts.x - 28.0f * s, y + 8.0f * s), b(R, y + tabs_h - 8.0f * s);
-            const bool hot = !g_confirm && g_listen < 0 && Hover(a, b);
-            dl->AddRectFilled(a, b, Col(hot ? kBar : kWarn), (b.y - a.y) * 0.5f);
-            Text(dl, g_font, kSmallSize * s, ImVec2(a.x + 14.0f * s, a.y + (b.y - a.y - ts.y) * 0.5f),
-                 hot ? kWhite : kInk, t);
-            if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) Ask(true);
-        }
-    }
-
-    // The list.
+    // The page: its title, then its cards, which scroll.
     const Tab &tab = tabs[g_tab];
-    int &sel = g_sel[g_tab];
-    sel = tab.count ? std::clamp(sel, 0, tab.count - 1) : 0;
-    const float x0 = L - 14.0f * s, x1 = R;
-    const bool controls = !strcmp(tab.name, "Controls");
-    if (g_listen >= 0 && !controls) g_listen = -1;
-    if (g_listen >= 0) PollListen();
-    const bool listening = g_listen >= 0;
-    const char *controls_help = controls ? DrawControls(dl, x0, x1, wp.y + list_y, list_h, s, !g_confirm && !listening) : nullptr;
-    if (tab.count == 0 && !controls)
-        DrawKeys(dl, L, R, wp.y + list_y + 8.0f * s, s);
-    // More rows than fit: the list scrolls with the chosen one; small arrows say there is more.
-    static int first[8];
-    int &top = first[g_tab];
-    // The mouse wheel scrolls the list a row a notch (a touchpad's fractions add up); the chosen line
-    // stays among the rows shown.
-    static float wheel;
-    if (!g_confirm && tab.count > kListRows && io.MouseWheel != 0.0f) {
-        wheel += io.MouseWheel;
-        const int rows = int(wheel);
-        wheel -= float(rows);
-        top = std::clamp(top - rows, 0, tab.count - kListRows);
-        sel = std::clamp(sel, top, top + kListRows - 1);
-    }
-    top = std::clamp(top, std::max(0, sel - kListRows + 1), sel);
-    if (top > 0 || top + kListRows < tab.count) {
-        const float ax = x1 + 22.0f * s, ay0 = wp.y + list_y, ay1 = ay0 + kListRows * kRowH * s, a = 9.0f * s;
-        if (top > 0)
-            dl->AddTriangleFilled(ImVec2(ax - a, ay0 + a * 1.6f), ImVec2(ax + a, ay0 + a * 1.6f), ImVec2(ax, ay0),
-                                  Col(kInk));
-        if (top + kListRows < tab.count)
-            dl->AddTriangleFilled(ImVec2(ax - a, ay1 - a * 1.6f), ImVec2(ax + a, ay1 - a * 1.6f), ImVec2(ax, ay1),
-                                  Col(kInk));
-    }
-    for (int i = top; i < tab.count && i < top + kListRows; ++i) {
-        const float y = wp.y + list_y + (i - top) * kRowH * s;
-        if (!g_confirm && MouseMoved() && Hover(ImVec2(x0, y), ImVec2(x1, y + kRowH * s))) sel = i;
-        bool hl, hr;
-        DrawItem(dl, tab.items[i], x0, x1, y, i == sel, s, &hl, &hr);
-        if (!g_confirm && (hl || hr)) {
-            sel = i;
-            Change(tab.items[i], hl ? -1 : +1, false);
-        }
-    }
-
-    // The foot: the chosen line's explanation, the button hints.
-    {
-        const float y = wp.y + strip_y, hs = kHelpSize * s;
-        dl->AddRectFilled(ImVec2(x0, y), ImVec2(we.x, y + strip_h), Col(kSlate), 28.0f * s,
-                          ImDrawFlags_RoundCornersLeft);
-        float hx = we.x - 34.0f * s;
-        const float hy = y + strip_h - hs - 22.0f * s;
-        struct { const ImVec4 *c; const char *l, *t; } hints[] = {
-            {&kPadY, "Y", "Quit game"}, {&kPadX, "X", "Restart"}, {&kPadB, "B", "Close"}, {&kPadA, "A", "Change"}};
-        for (auto &h : hints) {
-            if (h.l[0] == 'X' && !g_restart_needed) continue;
-            const float w = PadHint(dl, ImVec2(0, 0), *h.c, h.l, h.t, hs, s, false);
-            hx -= w;
-            PadHint(dl, ImVec2(hx, hy), *h.c, h.l, h.t, hs, s);
-            if (!g_confirm && !listening && (h.l[0] == 'Y' || h.l[0] == 'X') &&
-                Clicked(ImVec2(hx, hy), ImVec2(hx + w, hy + hs * 1.2f)))
-                Ask(h.l[0] == 'X');
-            hx -= 30.0f * s;
-        }
-        const char *help = controls ? controls_help : tab.count ? tab.items[sel].help
-                                     : "The keyboard plays as the controller. F1 or Esc opens and closes this menu.";
-        // Above the hints, never into them: a longer explanation gets smaller type to fit.
-        const float tw = (we.x - 60.0f * s) - L, room = hy - (y + 14.0f * s) - 8.0f * s;
-        float ts = hs;
-        while (ts > hs * 0.7f && Measure(g_font, ts, help, tw).y > room) ts *= 0.95f;
-        Text(dl, g_font, ts, ImVec2(L, y + 14.0f * s), kWhite, help, tw);
-    }
-
-    if (g_confirm) DrawConfirm(dl, wp, we, s);
-
-    // Keys and the controller.
-    const bool up = Pressed(ImGuiKey_UpArrow, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp);
-    const bool down = Pressed(ImGuiKey_DownArrow, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown);
-    const bool left = Pressed(ImGuiKey_LeftArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft);
-    const bool right = Pressed(ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight);
-    const bool accept = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
-                        ImGui::IsKeyPressed(ImGuiKey_Space, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false);
-    const bool back = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
-    bool close = false;
-    if (listening || g_listen >= 0) {
-        // a box waits for buttons: the menu's own keys are its until then
-    } else if (g_confirm) {
-        if (up || down) g_confirm_sel ^= 1;
-        if (accept && g_confirm_sel == 0) Confirmed();
-        if (accept || back) g_confirm = false;
+    const float page_y = wp.y + 146.0f * s, foot_y = we.y - 104.0f * s;
+    Text(dl, g_font, kSmallSize * s, ImVec2(L, wp.y + 28.0f * s), kInkDim, "SSX 3  SETTINGS");
+    Text(dl, g_bold, kTitleSize * s, ImVec2(L, wp.y + 54.0f * s), kInk, tab.name);
+    Dashed(dl, L, R, page_y - 12.0f * s, s);
+    ImGui::SetCursorScreenPos(ImVec2(L - 10.0f * s, page_y));
+    ImGui::BeginChild(tab.name, ImVec2(R - L + 20.0f * s, foot_y - page_y), 0,
+                      flags | (p.input ? 0 : ImGuiWindowFlags_NoScrollWithMouse));
+    p.dl = ImGui::GetWindowDrawList();
+    p.x0 = L;
+    p.x1 = R - 16.0f * s;
+    p.y = ImGui::GetCursorScreenPos().y + 8.0f * s;
+    if (!strcmp(tab.name, "Controls")) {
+        DrawControls(tab);
+    } else if (!tab.count) {
+        DrawKeys();
     } else {
-        if (controls) { /* DrawControls moved and chose */ }
-        else if (tab.count && up) sel = (sel + tab.count - 1) % tab.count;
-        if (tab.count && down) sel = (sel + 1) % tab.count;
-        if (tab.count && (left || right)) Change(tab.items[sel], left ? -1 : +1, false);
-        if (tab.count && accept) Change(tab.items[sel], +1, true);
-        const bool shift = io.KeyShift;
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || (shift && ImGui::IsKeyPressed(ImGuiKey_Tab, false)))
+        for (int i = 0; i < tab.count; ++i) {
+            if (tab.items[i].card) {
+                if (i) CardEnd();
+                CardBegin(tab.items[i].card);
+            }
+            Setting(tab.items[i]);
+        }
+        CardEnd();
+    }
+    ImGui::SetCursorScreenPos(ImVec2(L, p.y - 14.0f * s));
+    ImGui::Dummy(ImVec2(1.0f, 1.0f));
+    ImGui::EndChild();
+    const int rows = p.count;
+    p.reveal = false;
+
+    // The foot: a note, and the buttons.
+    int &sel = g_sel[g_tab];
+    auto button = [&](float right, float y, const char *label, int face, bool primary, bool *press) {
+        const ImVec2 a(right - ButtonWidth(label, face, s), y), b(right, y + kControlH * s);
+        const Hit hit = Control(a, b);
+        Button(dl, a, b, label, face, primary, hit.on, s);
+        *press = hit.press;
+        return a.x;
+    };
+    bool quit = false, restart = false, close = false;
+    Dashed(dl, L, R, foot_y + 8.0f * s, s);
+    const float by = foot_y + 26.0f * s;
+    float note_r = R - ButtonWidth("Quit game", 3, s);
+    if (g_restart_needed) note_r = button(note_r - 20.0f * s, by, "Restart now", 2, true, &restart);
+    button(R, by, "Quit game", 3, false, &quit);
+    button(R, wp.y + 34.0f * s, "Close", 1, false, &close);
+    char note[160];
+    if (g_listen >= 0)
+        snprintf(note, sizeof note, "Press the button for %s; hold two to use either. Back or Backspace: none. "
+                 "Start or Esc: cancel.", ssx3_action_names[g_listen]);
+    else
+        snprintf(note, sizeof note, "%s", g_restart_needed ? "Some changes apply after a restart."
+                                                           : "Changes are saved automatically.");
+    const float note_w = note_r - L - 24.0f * s;
+    Text(dl, g_font, kHelpSize * s, ImVec2(L, by + (kControlH * s - Measure(g_font, kHelpSize * s, note, note_w).y) * 0.5f),
+         g_restart_needed || g_listen >= 0 ? kBurnt : kInkDim, note, note_w);
+
+    if (g_confirm) DrawConfirm(wp, we, s, confirm);
+    if (g_drop) DrawDrop(wp, we, s, drop);
+
+    if (sel < 0) sel = rows ? 0 : p.count - 1;   // a page's first visit: its first row, or Close
+    sel = std::min(sel, p.count - 1);
+    if (p.input) {
+        if (p.up || p.down) {
+            sel = (sel + (p.up ? p.count - 1 : 1)) % p.count;
+            p.reveal = true;
+        }
+        if (g_restart_needed && sel == rows + (p.left ? 1 : 0) && (p.left || p.right)) sel += p.left ? -1 : 1;
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Tab, false)))
             g_tab = (g_tab + ntabs - 1) % ntabs;
         else if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || ImGui::IsKeyPressed(ImGuiKey_Tab, false))
             g_tab = (g_tab + 1) % ntabs;
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)) Ask(false);
-        if (g_restart_needed && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, false) ||
-                                 ImGui::IsKeyPressed(ImGuiKey_R, false)))
+        if (quit || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)) Ask(false);
+        if (restart || (g_restart_needed && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, false) ||
+                                             ImGui::IsKeyPressed(ImGuiKey_R, false))))
             Ask(true);
-        close = back;
+        close |= p.back;
     }
 
     ImGui::End();
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(4);
+    ImGui::PopStyleVar(3);
     if (close) SetOpen(false);
 }
 
