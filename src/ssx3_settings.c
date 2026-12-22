@@ -36,6 +36,7 @@ static const struct {
     { "cheat_all_gear", &g_ssx3_settings.cheat_gear, 0, 1 },
     { "cheat_max_uber", &g_ssx3_settings.cheat_uber, 0, 1 },
     { "cheat_max_super_uber", &g_ssx3_settings.cheat_super_uber, 0, 1 },
+    { "cheat_trick_boost", &g_ssx3_settings.cheat_trick_boost, 0, 1 },
     { "cheat_infinite_money", &g_ssx3_settings.cheat_money, 0, 1 },
     { "cheat_unlock_all", &g_ssx3_settings.cheat_unlock, 0, 1 },
     { "hd_textures", &g_ssx3_settings.hd_textures, 0, 1 },

@@ -21,6 +21,7 @@ typedef struct {
     int cheat_stats;    /* 1: every rider's stats at the most (F1 > Cheats) */
     int cheat_gear;     /* 1: every rider owns every item (F1 > Cheats) */
     int cheat_uber, cheat_super_uber;   /* 1: player 1's uber meter held at UBER / SUPER (F1 > Cheats) */
+    int cheat_trick_boost;   /* 1: player 1's Trick Boost pickup held on (F1 > Cheats) */
     int cheat_money;    /* 1: every rider's money held at 999,999 (F1 > Cheats) */
     int cheat_unlock;   /* 1: the game's unlock codes run every 5 s: riders, peaks, extras (F1 > Cheats) */
     int hd_textures;    /* 1: texture packs from <saves>\textures drawn (restart) */
