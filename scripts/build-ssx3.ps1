@@ -110,8 +110,16 @@ $portable = "$root\tools\portable"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 function Get-ReleaseAsset($repo, $pattern) {
-    $release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{ 'User-Agent' = 'ssx3-recomp-builder' }
-    ($release.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1).browser_download_url
+    # The latest release, else the newest that has the file: LLVM 23.1.8 came without its Windows installer (SSX 3 #19).
+    foreach ($page in 'releases/latest', 'releases?per_page=20') {
+        $releases = Invoke-RestMethod "https://api.github.com/repos/$repo/$page" -Headers @{ 'User-Agent' = 'ssx3-recomp-builder' }
+        foreach ($release in $releases) {
+            if ($release.prerelease) { continue }
+            $asset = $release.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
+            if ($asset) { return $asset.browser_download_url }
+        }
+    }
+    throw "No Windows download found in the releases of github.com/$repo."
 }
 function Get-Download($url) {
     $file = Join-Path $env:TEMP ([IO.Path]::GetFileName($url))
