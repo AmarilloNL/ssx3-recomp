@@ -81,12 +81,20 @@ pick_iso() {
     fi
     [ -n "$iso" ] || fail "No disc image selected. Run it as: $0 --iso /path/to/SSX3.iso" 10
   fi
+  # A launcher passes the place the copy was at when it was picked; if it moved since, the one last
+  # built from is used (SSX 2012 issue #44).
+  if [ ! -e "$iso" ] && [ -f "$root/.ssx3-disc" ]; then
+    local saved
+    saved=$(cat "$root/.ssx3-disc")
+    if [ -e "$saved" ]; then iso=$saved; fi
+  fi
   [ "$(basename "$iso")" = default.xbe ] && iso=$(dirname "$iso")
   iso=$(realpath "$iso" 2>/dev/null) && [ -e "$iso" ] || fail "Your copy of SSX 3 wasn't found: $iso" 10
   if [ -d "$iso" ]; then
     [ -f "$iso/default.xbe" ] || fail "That folder has no default.xbe: pick the extracted SSX 3 disc's folder, or the disc image (.iso)." 11
     [ -d "$iso/data" ] || fail "That folder has default.xbe but not the rest of the disc (the data folder): pick your whole extracted disc's folder, or the .iso." 11
   fi
+  printf '%s\n' "$iso" > "$root/.ssx3-disc"
   echo "Using $iso"
 }
 

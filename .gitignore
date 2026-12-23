@@ -13,3 +13,4 @@ build-player/
 build-ssx3.log
 installer/*.exe
 build-player-linux/
+.ssx3-disc
