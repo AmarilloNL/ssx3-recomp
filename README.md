@@ -17,7 +17,7 @@
 </div>
 
 > [!NOTE]
-> **Version 1.5.4: a new F1 menu, a smoother picture on 60 Hz screens and an Always trick boost cheat.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.5.5: the setup installs again on PCs without the build tools.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!CAUTION]
@@ -44,6 +44,11 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🐧 **Linux and Steam Deck** | The same game built natively for Linux, and on a Steam Deck in a container, so SteamOS stays as it is. Or offline, as one `SSX3.AppImage` file to keep. |
 
 ## 🗺️ To-do
+
+**Done in 1.5.5**
+
+- [x] The setup installs LLVM again on PCs that don't have it ([#19](https://github.com/AmarilloNL/ssx3-recomp/issues/19))
+- [x] Updating from a launcher works after you moved your disc image and picked its new place once
 
 **Done in 1.5.4**
 
