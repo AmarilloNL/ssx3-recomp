@@ -15,6 +15,7 @@ extern const uint32_t ssx3_d3d_device;   /* D3D's global device pointer (a guest
 
 /* The hooks' bodies (src/recomp_manual.c), called from the release file's sub_XXXXXXXX shims. */
 void ssx3_block_on_time(void);           /* D3D BlockOnTime(fence, flags), before it runs */
+extern void (*const ssx3_d3d_kickoff)(void);   /* D3D: a fence at the pushbuffer's end, and off to the GPU (argument 0) */
 void ssx3_movie_present(void);           /* the movie player's present, at its entry */
 void ssx3_half_rate(void);               /* after the race update that sets the 30 fps lock */
 extern const uint32_t ssx3_main_loop;    /* the main loop's object pointer (its +0x38: the 30 fps lock) */

@@ -244,12 +244,53 @@ static void ssx3_sync_gpu_semaphore(void)
 /* D3D BlockOnTime(fence, flags) (sub_00234BE0): waits until the GPU semaphore
  * reaches fence. This runs first, then the game's own code. */
 extern SSX3_TLS uint32_t g_esp;
+extern int32_t g_xbox_guest_cpu_preempt;
+void xbox_GuestCpuPreempt(uint32_t va);
+#ifdef _WIN32
+__declspec(dllimport) void __stdcall Sleep(unsigned long ms);
+#else
+void Sleep(unsigned int ms);   /* the toolkit's (platform/win32_compat.h) */
+#endif
 volatile uint32_t g_ssx3_last_fence;    /* read by the hang sampler in main.c */
+
+/* The GPU semaphore has reached fence: the game's own check. */
+static int ssx3_fence_passed(uint32_t dev, uint32_t fence)
+{
+    uint32_t newest = SSX3_MEM32(dev + 0x2C);
+    return newest - fence >= newest - SSX3_MEM32(SSX3_MEM32(dev + 0x30));
+}
+
+/* The wait itself. With the fence 9 KB or more ahead of the GPU, the game's code puts a software
+ * method in the pushbuffer and sleeps on an event that the GPU's interrupt for it sets. There is no
+ * such interrupt here, so when the renderer's thread was held up at that moment (a PC with few cores)
+ * the game slept for good (#20). So wait here as the game does for a nearer fence, watching the
+ * semaphore; its own code then finds the fence passed. */
+static void ssx3_fence_wait(uint32_t fence)
+{
+    uint32_t dev = SSX3_MEM32(ssx3_d3d_device);
+
+    if (!dev || !SSX3_MEM32(dev + 0x30) || ssx3_fence_passed(dev, fence))
+        return;
+    if (fence == SSX3_MEM32(dev + 0x2C)) {        /* not sent to the GPU yet */
+        g_esp -= 4;
+        SSX3_MEM32(g_esp) = 0;                    /* the argument */
+        g_esp -= 4;
+        SSX3_MEM32(g_esp) = 0;                    /* the return address (never used) */
+        ssx3_d3d_kickoff();                       /* takes both off the stack */
+    }
+    while (!ssx3_fence_passed(dev, fence)) {
+        if (*(volatile int32_t *)&g_xbox_guest_cpu_preempt)
+            xbox_GuestCpuPreempt(0);              /* the other guest threads' turn */
+        Sleep(0);                                 /* the renderer's, when it has no core */
+    }
+}
+
 void ssx3_block_on_time(void)
 {
     ssx3_sync_gpu_semaphore();
     ssx3_cheats_tick();
     g_ssx3_last_fence = SSX3_MEM32(g_esp + 4);  /* [esp] = return address */
+    ssx3_fence_wait(g_ssx3_last_fence);
 }
 
 /* Unlock all (F1 > Cheats): the game's own cheat codes, put through its own check, so every unlock

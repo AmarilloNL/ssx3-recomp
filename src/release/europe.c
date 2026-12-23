@@ -12,6 +12,9 @@ const uint32_t ssx3_d3d_device = 0x0024B0D8u;
 /* D3D BlockOnTime */
 extern void sub_00234BE0_gen(void);
 void sub_00234BE0(void) { ssx3_block_on_time(); sub_00234BE0_gen(); }
+/* D3D KickOff: a fence at the end of the pushbuffer, which goes to the GPU */
+extern void sub_00234B30(void);
+void (*const ssx3_d3d_kickoff)(void) = sub_00234B30;
 
 /* the movie player's present (called by sub_001717B0) */
 void sub_00171410_enter(void) { ssx3_movie_present(); }

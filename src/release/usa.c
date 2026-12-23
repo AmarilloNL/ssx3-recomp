@@ -15,6 +15,9 @@ const uint32_t ssx3_d3d_device = 0x00245CF8u;
 /* D3D BlockOnTime (Europe 0x00234BE0) */
 extern void sub_0022F800_gen(void);
 void sub_0022F800(void) { ssx3_block_on_time(); sub_0022F800_gen(); }
+/* D3D KickOff (Europe 0x00234B30) */
+extern void sub_0022F750(void);
+void (*const ssx3_d3d_kickoff)(void) = sub_0022F750;
 
 /* the movie player's present (Europe 0x00171410; called by sub_00171700) */
 void sub_00171360_enter(void) { ssx3_movie_present(); }
