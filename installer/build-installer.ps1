@@ -35,7 +35,9 @@ if (-not $PackageOnly) {
     # Compiled as SnowboardSetup.exe and then renamed: the assembly's own name (from /out) being "ssx3-recomp",
     # and later "SSX3Setup", matched Avira, Avast/AVG, F-Secure and AhnLab detections (on VirusTotal). x64 (the game is x64 only), its own manifest and a
     # strong name: plain AnyCPU builds without them are what antivirus machine learning flags most.
-    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', '/platform:x64', "/out:$here\SnowboardSetup.exe",
+    # Debug information inside the exe: line numbers in a crash's details, and without it McAfee flags most
+    # builds (on VirusTotal). /pathmap keeps this PC's folders out of it.
+    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', '/debug:embedded', "/pathmap:$here=installer", '/platform:x64', "/out:$here\SnowboardSetup.exe",
                  "/win32manifest:$here\app.manifest", "/keyfile:$here\setup.snk", "/win32icon:$here\ssx3.ico",
                  '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.IO.Compression.dll',
                  '/r:System.IO.Compression.FileSystem.dll', "/resource:$id,source-id.txt", "/resource:$zipSha,source-sha256.txt",
