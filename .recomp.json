@@ -1,0 +1,15 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "SSX 3",
+  "wikidata": "Q3460038",
+  "system": "Xbox",
+  "type": "recomp",
+  "original": [{ "region": "Europe" }, { "region": "USA" }],
+  "status": "released",
+  "targets": ["Windows", "Linux", "Steam Deck"],
+  "toolchain": "xboxrecomp",
+  "approach": "Static recompilation, built on the player's own PC from their own disc",
+  "maintainers": [{ "name": "AmarilloNL", "link": "https://github.com/AmarilloNL" }],
+  "links": [{ "label": "Discord", "url": "https://discord.gg/5GyEyDJ8BX" }],
+  "launchers": [{ "path": "recomplauncher.json" }]
+}
