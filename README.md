@@ -2,12 +2,12 @@
 
 # 🏔️ SSX 3 — Native PC Port
 
+**A static recompilation of SSX 3, running the original game natively on PC.**
+
 <a href="https://recomplauncher.com/game/ssx3-recomp-3"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="56"></picture></a>
 <a href="https://quiverlauncher.com/apps/ssx-3-ssx-3-pc-port">
   <img src="https://quiverlauncher.com/badges/available-on-quiver.png" alt="Available on Quiver Launcher" height="56" />
 </a>
-
-**A static recompilation of SSX 3, running the original game natively on PC.**
 
 [![Latest release](https://img.shields.io/github/v/release/AmarilloNL/ssx3-recomp?style=for-the-badge&label=release&color=ed6e14)](https://github.com/AmarilloNL/ssx3-recomp/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-join-5865f2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/5GyEyDJ8BX)
