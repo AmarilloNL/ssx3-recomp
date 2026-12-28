@@ -398,8 +398,10 @@ $build = "$root\build-player"
 $env:VULKAN_SDK = "$deps\vulkan-sdk"
 $cc = ($llvm + '\clang-cl.exe') -replace '\\', '/'
 $ld = ($llvm + '\lld-link.exe') -replace '\\', '/'
+# The manifest tool by its path: CMake 3.27 and older only look for mt.exe on PATH (#21).
+$mt = ($llvm + '\llvm-mt.exe') -replace '\\', '/'
 cmake -S $root -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_COMPILER=$cc" "-DCMAKE_CXX_COMPILER=$cc" `
-      "-DCMAKE_LINKER=$ld" "-DXBOXRECOMP_DIR=$deps\xboxrecomp" "-DSSX3_SDL3_DIR=$deps\SDL3" "-DVULKAN_SDK_DIR=$deps\vulkan-sdk"
+      "-DCMAKE_LINKER=$ld" "-DCMAKE_MT=$mt" "-DXBOXRECOMP_DIR=$deps\xboxrecomp" "-DSSX3_SDL3_DIR=$deps\SDL3" "-DVULKAN_SDK_DIR=$deps\vulkan-sdk"
 if ($LASTEXITCODE -ne 0) { Fail "Configuring the build failed. The details are in build-ssx3.log." 50 }
 cmake --build $build
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$build\ssx3.exe")) { Fail "The build failed. The details are in build-ssx3.log." 50 }
