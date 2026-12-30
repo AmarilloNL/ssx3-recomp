@@ -69,3 +69,30 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" \
             --notes "Built by the Release build workflow from $GITHUB_REF_NAME ($GITHUB_SHA)." \
             installer/ssx3-recomp.exe installer/ssx3-recomp-source.zip installer/ssx3-recomp-v*-Windows-x64.zip
+
+  # The offline Linux builder (scripts/appimage/make-builder.sh), with the build package this source uses.
+  builder:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Make the builder AppImage
+        run: |
+          deps=$(sed -n 's/^deps_package=//p' scripts/build-ssx3-linux.sh)
+          curl -fsSLO "https://github.com/AmarilloNL/ssx3-recomp/releases/download/$deps/ssx3-$deps.zip"
+          bash scripts/appimage/make-builder.sh --deps-zip "ssx3-$deps.zip" --ref "$GITHUB_SHA"
+
+      - name: Keep the builder
+        uses: actions/upload-artifact@v7
+        with:
+          name: ssx3-builder
+          path: ssx3-builder-x86_64.AppImage
+
+      - name: Add it to the draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" ssx3-builder-x86_64.AppImage installer/ssx3-linux-installer.sh
