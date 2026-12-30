@@ -454,6 +454,121 @@ void ssx3_movie_present(void)
 /* Race frames so far (ssx3_menu.cpp: they show wider than 16:9): the race update's check (sub_000CBB10)
  * says 1 while the race runs; not before the start (the event's panel) nor while paused (the pause menu
  * shows as the other menus). */
+/* The race's players, from the race update ([this+0x84]+0x10, what its 30 fps lock reads) */
+volatile uint32_t g_ssx3_players;
+void ssx3_race_update_enter(void)
+{
+    uint32_t o = g_ecx ? SSX3_MEM32(g_ecx + 0x84) : 0;
+    g_ssx3_players = o ? SSX3_MEM32(o + 0x10) : 0;
+}
+
+/* Split screen wider than 16:9: each player's race HUD moved toward their own screen edge, where its
+ * items reach the 2D renderer's quad and text methods. */
+volatile long g_ssx3_hud2d_moves;
+static int s_h2_depth;
+static uint32_t s_h2_p, s_h2_n;
+static float s_h2_s;
+
+static int ssx3_stack_has(uint32_t lo, uint32_t hi)
+{
+    uint32_t i;
+    for (i = 0; i < 320; i++) {
+        uint32_t v = SSX3_MEM32(g_esp + 4u * i);
+        if (v >= lo && v < hi)
+            return 1;
+    }
+    return 0;
+}
+
+/* a race HUD draw, not one of its shared items (timer, song title, progress bar) */
+static int ssx3_hud2d_own(void)
+{
+    uint32_t i, first = 0;
+    for (i = 0; i < 320; i++) {
+        uint32_t v = SSX3_MEM32(g_esp + 4u * i);
+        if (v >= ssx3_hud_code[0] && v < ssx3_hud_code[1]) {
+            if (!first)
+                first = v;
+            if ((v >= ssx3_hud_shared[0][0] && v < ssx3_hud_shared[0][1]) ||
+                (v >= ssx3_hud_shared[1][0] && v < ssx3_hud_shared[1][1]))
+                return 0;
+        }
+    }
+    return first && first != ssx3_hud_bar_ret;
+}
+
+/* player 1's left, player 2's right (mirrored about x = 320), by how far out the item sits */
+static float ssx3_hud2d_shift(float x0, float x1, float d)
+{
+    int p1 = x0 < 320.0f;
+    float a = p1 ? x0 : 640.0f - x1;
+    float m = a < 107.0f ? 3.0f : a > 213.0f ? 0.0f : 1.0f;
+    return (p1 ? -d : d) * m;
+}
+
+void ssx3_hud2d_enter(int kind)
+{
+    extern double xbox_video_aspect(void);
+    double k;
+    float d, x;
+    if (s_h2_depth++ > 0)                              /* text draws its letters as quads */
+        return;
+    if (g_ssx3_players < 2 || g_ssx3_settings.widescreen != 2)
+        return;
+    k = xbox_video_aspect() * 9.0 / 16.0;
+    if (k < 1.001 || !ssx3_hud2d_own())
+        return;
+    d = (float)(160.0 * (k - 1.0));
+    if (kind == 1) {                                   /* text (font, x, y, ...) */
+        memcpy(&x, (void *)((uintptr_t)g_xbox_mem_offset + g_esp + 8u), 4);
+        if (ssx3_stack_has(ssx3_hud_text_items[0], ssx3_hud_text_items[1]))
+            x += x < 320.0f ? -d : d;                  /* centred text: the middle of the half */
+        else
+            x += ssx3_hud2d_shift(x, x, d);
+        memcpy((void *)((uintptr_t)g_xbox_mem_offset + g_esp + 8u), &x, 4);
+    } else {                                           /* quad (n, verts: 48 bytes, x at +32) */
+        uint32_t n = SSX3_MEM32(g_esp + 4u), p = SSX3_MEM32(g_esp + 8u), i;
+        float x0 = 1e30f, x1 = -1e30f;
+        if (!p || n == 0 || n > 64)
+            return;
+        for (i = 0; i < n; i++) {
+            memcpy(&x, (void *)((uintptr_t)g_xbox_mem_offset + p + 32u + 48u * i), 4);
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+        }
+        if (!(x0 > -1.0f && x1 < 641.0f) || x1 - x0 >= 300.0f)
+            return;                                    /* a player's whole half: stays */
+        s_h2_s = ssx3_hud2d_shift(x0, x1, d);
+        for (i = 0; i < n; i++) {
+            uint8_t *v = (uint8_t *)((uintptr_t)g_xbox_mem_offset + p + 32u + 48u * i);
+            memcpy(&x, v, 4);
+            x += s_h2_s;
+            memcpy(v, &x, 4);
+        }
+        s_h2_p = p;
+        s_h2_n = n;
+    }
+    g_ssx3_hud2d_moves++;
+}
+
+/* the quad's vertices back: the HUD draws one array again (shadow, then picture) */
+void ssx3_hud2d_exit(void)
+{
+    uint32_t i;
+    float x;
+    if (s_h2_depth > 0 && --s_h2_depth > 0)
+        return;
+    if (!s_h2_p)
+        return;
+    for (i = 0; i < s_h2_n; i++) {
+        uint8_t *v = (uint8_t *)((uintptr_t)g_xbox_mem_offset + s_h2_p + 32u + 48u * i);
+        memcpy(&x, v, 4);
+        x -= s_h2_s;
+        memcpy(v, &x, 4);
+    }
+    s_h2_p = 0;
+}
+
 volatile long g_ssx3_race_frames;
 void ssx3_race_running(void)
 {
