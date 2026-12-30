@@ -4232,10 +4232,10 @@ index 0000000..46efe4f
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..4e9e808
+index 0000000..ce3224c
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,9387 @@
+@@ -0,0 +1,9417 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -4903,6 +4903,7 @@ index 0000000..4e9e808
 +    uint32_t bytes;            /* guest bytes of its last use: row pitch x clip height (RT watch) */
 +    uint32_t row;              /* row pitch in bytes (bpp included) */
 +    uint32_t span;             /* guest bytes for the freed-block test: row x tallest clip, clamped to its block */
++    uint32_t ghash, gframe;    /* the guest bytes under it, hashed at its first use in a frame; that frame + 1 (surf_sampled) */
 +    /* ANTIALIASING = MSAA (ms_set): the multisampled image the passes draw
 +     * into, resolved into image at every pass end; ms = its sample count, 0
 +     * none. Only the presented surface gets one. */
@@ -5737,6 +5738,18 @@ index 0000000..4e9e808
 +    return s_debug;
 +}
 +
++static void surf_drop(VkSurf *s)
++{
++    if (s_rt == s) end_rendering(), s_rt = NULL;
++    if (s_last == s) s_last = NULL;
++    if (s_scan == s) s_scan = NULL;
++    garbage_add(s->image, s->view, s->mem);
++    ms_drop(s);
++    layers_drop(s);
++    memset(s, 0, sizeof *s);
++    s_drop_surf++;
++}
++
 +static void drain_frees(void)
 +{
 +    static FreeSpan q[FREEQ_MAX + 1];
@@ -5771,14 +5784,7 @@ index 0000000..4e9e808
 +        if (debug_on())
 +            LOGE("surface 0x%08X %ux%u (%u bytes) dropped: block 0x%08X..0x%08X freed\n",
 +                 s->va, s->w, s->h, s->span, q[j].lo | 0x80000000u, (q[j].hi - 1) | 0x80000000u);
-+        if (s_rt == s) end_rendering(), s_rt = NULL;
-+        if (s_last == s) s_last = NULL;
-+        if (s_scan == s) s_scan = NULL;
-+        garbage_add(s->image, s->view, s->mem);
-+        ms_drop(s);
-+        layers_drop(s);
-+        memset(s, 0, sizeof *s);
-+        s_drop_surf++;
++        surf_drop(s);
 +    }
 +    for (i = 0; i < VK_MAX_DEPTH; i++) {
 +        VkDepthBuf *d = &s_depth[i];
@@ -5811,6 +5817,7 @@ index 0000000..4e9e808
 +
 +/* The target of a draw or clear: surface (created on first use) and the
 + * depth buffer of its zeta address. */
++static uint32_t bytes_hash(uint32_t va, uint32_t bytes);     /* textures section below */
 +static VkSurf *target(const Nv2aSurface *sf, uint32_t zeta_va, VkDepthBuf **dout)
 +{
 +    uint32_t bpp = sf->bytes_per_pixel ? sf->bytes_per_pixel : 4;
@@ -5846,6 +5853,11 @@ index 0000000..4e9e808
 +            uint32_t blk = xbox_ContiguousBlockSize(0x80000000u | (s->va & 0x0FFFFFFFu));
 +            s->row = row;
 +            s->span = (blk && span > blk) ? blk : span;
++            s->gframe = 0;
++        }
++        if (s->gframe != s_frame + 1) {
++            s->ghash = bytes_hash(s->va, s->span);
++            s->gframe = s_frame + 1;
 +        }
 +    }
 +    if (s && zeta_va) {
@@ -6796,6 +6808,24 @@ index 0000000..4e9e808
 + * Video). Read on the executor thread at every cube stage bind. */
 +volatile int nv2a_vk_cube_maps = 1;
 +
++/* The surface a texture at va shows, if any. A title with a heap of its own
++ * renders into heap memory (SSX 3: six 128x128 rider pictures a race) and
++ * later loads something else there without freeing a contiguous block, so
++ * drain_frees never sees it: a ground texture at such an address showed the
++ * old, black picture (SSX 3 GitHub issue #22). Rendering doesn't write guest
++ * memory here, so bytes that changed since the surface was last drawn into
++ * are the new owner's. */
++static VkSurf *surf_sampled(uint32_t va)
++{
++    VkSurf *s = surf_find(va);
++    if (!s || s->gframe == s_frame + 1 || bytes_hash(s->va, s->span) == s->ghash)
++        return s;
++    if (debug_on())
++        LOGE("surface 0x%08X %ux%u dropped: the title wrote its memory\n", s->va, s->w, s->h);
++    surf_drop(s);
++    return NULL;
++}
++
 +/* Stage i: its image view (a surface or a cached texture), sampler and
 + * texcoord scale. Records uploads, so call it outside rendering or accept
 + * that it ends the pass. */
@@ -6850,7 +6880,7 @@ index 0000000..4e9e808
 +        return;
 +    s_palette_reg = regs[base + 8];
 +    s_palette_va = s_batch->pal_va[i];
-+    rt = cube ? NULL : surf_find(va);
++    rt = cube ? NULL : surf_sampled(va);
 +    if (cube) {
 +        /* SET_TEXTURE_FORMAT bit 2: CUBEMAP_ENABLE; mip levels in [19:16]. */
 +        if (cube_on && (format & 4)) {
@@ -6858,7 +6888,7 @@ index 0000000..4e9e808
 +            VkSurf *faces[6];
 +            int any = 0;
 +            for (f = 0; f < 6; f++)
-+                any |= (faces[f] = surf_find(va + f * face)) != NULL;
++                any |= (faces[f] = surf_sampled(va + f * face)) != NULL;
 +            {
 +                /* RECOMP_CUBE_LOG=1 (diagnosis, GitHub issue #2): each cube
 +                 * map once - its format word, the face stride and which faces
