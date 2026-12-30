@@ -20,7 +20,7 @@
 </div>
 
 > [!NOTE]
-> **Version 1.5.6: fixes a freeze on PCs with few processor cores.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
+> **Version 1.5.7: fixes snow that could turn black during a race.** Report problems in [Issues](https://github.com/AmarilloNL/ssx3-recomp/issues)
 > or on the [Discord](https://discord.gg/5GyEyDJ8BX).
 
 > [!CAUTION]
@@ -47,6 +47,11 @@ From the makers of the [SSX (2012) PC port](https://github.com/AmarilloNL/ssx-re
 | 🐧 **Linux and Steam Deck** | The same game built natively for Linux, and on a Steam Deck in a container, so SteamOS stays as it is. Or offline, as one `SSX3.AppImage` file to keep. |
 
 ## 🗺️ To-do
+
+**Done in 1.5.7**
+
+- [x] The snow no longer turns black in rare cases ([#22](https://github.com/AmarilloNL/ssx3-recomp/issues/22))
+- [x] The setup also works with older CMake versions ([#21](https://github.com/AmarilloNL/ssx3-recomp/issues/21))
 
 **Done in 1.5.6**
 
