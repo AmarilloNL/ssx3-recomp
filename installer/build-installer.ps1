@@ -37,7 +37,9 @@ if (-not $PackageOnly) {
     # strong name: plain AnyCPU builds without them are what antivirus machine learning flags most.
     # Debug information inside the exe: line numbers in a crash's details, and without it McAfee flags most
     # builds (on VirusTotal). /pathmap keeps this PC's folders out of it.
-    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', '/debug:embedded', "/pathmap:$here=installer", '/platform:x64', "/out:$here\SnowboardSetup.exe",
+    # 4 KB file alignment and Windows 8 as the oldest Windows (the game needs 10): the same pair the SSX 2012
+    # setup uses; without them Microsoft, Fortinet and the McAfee/Trellix engines flag this build (on VirusTotal).
+    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', '/debug:embedded', "/pathmap:$here=installer", '/platform:x64', '/filealign:4096', '/subsystemversion:6.02', "/out:$here\SnowboardSetup.exe",
                  "/win32manifest:$here\app.manifest", "/keyfile:$here\setup.snk", "/win32icon:$here\ssx3.ico",
                  '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.IO.Compression.dll',
                  '/r:System.IO.Compression.FileSystem.dll', "/resource:$id,source-id.txt", "/resource:$zipSha,source-sha256.txt",
