@@ -243,7 +243,7 @@ Press **F1** (or **Back + Start** on a controller) in the game.
 | Page | Settings |
 | --- | --- |
 | **Display** | Windowed, borderless or fullscreen · aspect ratio 4:3, 16:9 or fit the screen (ultrawide) · VSync · FPS counter · skip the logo movies |
-| **Graphics** | Render resolution 1x to 4x · anti-aliasing (FXAA, SMAA, MSAA 2x / 4x) · texture filtering · HD textures · dump textures |
+| **Graphics** | Render resolution 1x to 4x · anti-aliasing (FXAA, SMAA, MSAA 2x / 4x) · texture filtering · HD textures · dump textures · lightning |
 | **Audio** | Volume |
 | **Controls** | Profile (Xbox, PS2, Custom) · the button of each action: jump, boost, handplant, tweak, the four grabs, punches, recover · vibration · keyboard as player 1 or 2 |
 | **Cheats** | Unlimited boost, max stats, unlock all and more, each a switch |

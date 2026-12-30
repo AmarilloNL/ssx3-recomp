@@ -48,6 +48,7 @@ void (*const ssx3_cheat_check)(void) = sub_0008E270;
 void sub_00013370_enter(void) { ssx3_rider_rules(); }
 
 const uint32_t ssx3_managers = 0x00363DF0u;
+const uint32_t ssx3_lightning = 0x0033D014u;   /* the level's "Enable Lightning" */
 
 /* the race update's check (al = 1 while the race runs: not before the start, nor paused; called by sub_000CC8F0) */
 extern void sub_000CBB10_gen(void);

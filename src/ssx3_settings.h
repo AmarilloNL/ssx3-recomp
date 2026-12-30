@@ -26,6 +26,7 @@ typedef struct {
     int cheat_unlock;   /* 1: the game's unlock codes run every 5 s: riders, peaks, extras (F1 > Cheats) */
     int hd_textures;    /* 1: texture packs from <saves>\textures drawn (restart) */
     int dump_textures;  /* 1: every texture the game uses saved to <saves>\textures-dump */
+    int lightning;      /* 0: no lightning */
     int controls_ps2;   /* 1.0/1.1's PS2 grab buttons: read once as the PS2 profile (ssx3_settings_load) */
     int controls_profile;   /* SSX3_PROFILE_*: the button layout played with (restart) */
     int binds[3][11];   /* each profile's SSX3_ACT_* -> SSX3_BTN_* bits (any of them does it; 0: none,
