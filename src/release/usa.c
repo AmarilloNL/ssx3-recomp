@@ -48,6 +48,12 @@ void sub_00013370_enter(void) { ssx3_rider_rules(); }
 
 const uint32_t ssx3_managers = 0x00335090u;
 
+/* D3D KickOff's hand-over to the GPU, without its PFB flush wait (Europe sub_00234A10) */
+void sub_0022F630(void) { ssx3_kickoff_nowait(); }
+const uint32_t ssx3_kick_mirror = 0x00245800u, ssx3_kick_pending = 0x00245850u, ssx3_kick_ret = 0x0022F699u;
+extern void sub_0022AA50(void);
+void (*const ssx3_kick_wait)(void) = sub_0022AA50;
+
 extern void sub_000CBD70_gen(void);
 void sub_000CBD70(void) { sub_000CBD70_gen(); ssx3_race_running(); }   /* Europe sub_000CBB10 (the same call in the race update) */
 
