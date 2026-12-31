@@ -224,8 +224,10 @@ const Tab *Tabs(int *n) {
           Pick("Dump textures",
                "For making packs: every texture the game shows is saved once as a PNG in textures-dump, next "
                "to your saves, named the way a pack needs it.",
-               &S().dump_textures, kOffOn)},
-         5},
+               &S().dump_textures, kOffOn),
+          Card("WEATHER", Pick("Lightning", "The flashes and thunder of the stormy levels. Back On: from the next "
+                               "level.", &S().lightning, kOffOn))},
+         6},
         {"Audio",
          {Item{"Volume", "All of the game's sound and music.", &S().volume, nullptr, 0, nullptr, "SOUND"}},
          1},

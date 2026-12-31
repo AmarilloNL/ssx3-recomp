@@ -41,6 +41,7 @@ static const struct {
     { "cheat_unlock_all", &g_ssx3_settings.cheat_unlock, 0, 1 },
     { "hd_textures", &g_ssx3_settings.hd_textures, 0, 1 },
     { "dump_textures", &g_ssx3_settings.dump_textures, 0, 1 },
+    { "lightning", &g_ssx3_settings.lightning, 0, 1 },
     { "controls_ps2", &g_ssx3_settings.controls_ps2, 0, 1 },
     { "controls_profile", &g_ssx3_settings.controls_profile, 0, SSX3_PROFILE_COUNT - 1 },
     { "volume",       &g_ssx3_settings.volume,       0, 100 },
@@ -107,6 +108,7 @@ void ssx3_settings_load(void)
     g_ssx3_settings.vibration = 1;
     g_ssx3_settings.game_options = g_ssx3_settings.game_hud = -1;
     g_ssx3_settings.hd_textures = 1;
+    g_ssx3_settings.lightning = 1;
     for (i = 0; i < SSX3_PROFILE_COUNT; i++)
         ssx3_controls_preset((int)i, g_ssx3_settings.binds[i]);
 

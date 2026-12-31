@@ -285,10 +285,12 @@ static void ssx3_fence_wait(uint32_t fence)
     }
 }
 
+static void ssx3_lightning_tick(void);
 void ssx3_block_on_time(void)
 {
     ssx3_sync_gpu_semaphore();
     ssx3_cheats_tick();
+    ssx3_lightning_tick();
     g_ssx3_last_fence = SSX3_MEM32(g_esp + 4);  /* [esp] = return address */
     ssx3_fence_wait(g_ssx3_last_fence);
 }
@@ -373,6 +375,13 @@ void ssx3_cheats_tick(void)
         said = 1;
         fprintf(stderr, "[CHEAT] Unlock all: the game took %u of %u codes\n", (unsigned)took, (unsigned)i);
     }
+}
+
+/* F1 > Graphics > Lightning off: the level's "Enable Lightning" held at 0 */
+static void ssx3_lightning_tick(void)
+{
+    if (!g_ssx3_settings.lightning)
+        SSX3_MEM32(ssx3_lightning) = 0;
 }
 
 /* Player 1's rider, for Max uber / Max super uber (main.c): the race start hands each player's rider
