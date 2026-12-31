@@ -34,6 +34,8 @@ void xbox_InputKeysClear(void);
 void xbox_SetPresentWide(int wide);
 extern volatile long g_ssx3_movie_frames;   // recomp_manual.c
 extern volatile long g_ssx3_race_frames;    // recomp_manual.c
+extern volatile uint32_t g_ssx3_players;    // recomp_manual.c
+extern volatile long g_ssx3_hud2d_moves;    // recomp_manual.c
 void ssx3_screen_view(int race);
 double xbox_video_aspect(void);
 extern volatile long g_ssx3_snap_req;       // main.c: SSX3_SNAP=1, F9 saves the game's memory
@@ -1192,6 +1194,14 @@ void OverlayDraw(void *cmd, void *view, uint32_t width, uint32_t height) {
         nv2a_vk_set_hud_squash_also(0xBAED9488u);
     }
     nv2a_vk_set_hud_squash(race && wider ? 0x337A8238u : 0u, xbox_video_aspect() * 9.0 / 16.0);
+    // Split screen, while its HUD items are moved (not under the pause menu): pressed past 0..640 too, and
+    // each player's half-wide screen effect not pressed
+    static long moves_seen;
+    static int flips_since_move = 1000;
+    long moves = g_ssx3_hud2d_moves;
+    flips_since_move = moves != moves_seen ? 0 : flips_since_move + (flips_since_move < 1000);
+    moves_seen = moves;
+    nv2a_vk_set_hud_squash_halves(race && wider && g_ssx3_players >= 2 && flips_since_move <= 8);
     if (!g_ready) return;
     SaveWindowRect();
     PollChord();

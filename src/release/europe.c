@@ -15,6 +15,17 @@ const uint32_t ssx3_kick_mirror = 0x0024ABE0u, ssx3_kick_pending = 0x0024AC30u, 
 extern void sub_0022FE30(void);
 void (*const ssx3_kick_wait)(void) = sub_0022FE30;
 
+/* the 2D renderer's quad (n, verts) and text (font, x, y, ...) methods; the race HUD's code, its timer and
+ * song title, its progress bar's call, its centred text (trick names) */
+extern void sub_001E73E0_gen(void);
+void sub_001E73E0(void) { ssx3_hud2d_enter(0); sub_001E73E0_gen(); ssx3_hud2d_exit(); }
+extern void sub_001F0760_gen(void);
+void sub_001F0760(void) { ssx3_hud2d_enter(1); sub_001F0760_gen(); ssx3_hud2d_exit(); }
+const uint32_t ssx3_hud_code[2] = { 0x000A9000u, 0x000B3050u };
+const uint32_t ssx3_hud_shared[2][2] = { { 0x000A9460u, 0x000A9737u }, { 0x000AB570u, 0x000ABB8Cu } };
+const uint32_t ssx3_hud_bar_ret = 0x000B2644u;
+const uint32_t ssx3_hud_text_items[2] = { 0x000AA280u, 0x000AA7A0u };
+
 /* D3D BlockOnTime */
 extern void sub_00234BE0_gen(void);
 void sub_00234BE0(void) { ssx3_block_on_time(); sub_00234BE0_gen(); }
@@ -27,7 +38,7 @@ void sub_00171410_enter(void) { ssx3_movie_present(); }
 
 /* the race's per-frame update, which sets the main loop's 30 fps lock; the loop's object pointer (made by sub_001AD580) */
 extern void sub_000CC8F0_gen(void);
-void sub_000CC8F0(void) { sub_000CC8F0_gen(); ssx3_half_rate(); }
+void sub_000CC8F0(void) { ssx3_race_update_enter(); sub_000CC8F0_gen(); ssx3_half_rate(); }
 const uint32_t ssx3_main_loop = 0x003A930Cu;
 
 /* the rule flags (My Rules; bit 0 "Unlimited boost"; read by sub_00011B80..sub_00011BB0 and the rule checks) */

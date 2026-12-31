@@ -4232,10 +4232,10 @@ index 0000000..46efe4f
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..ce3224c
+index 0000000..771dcb4
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
-@@ -0,0 +1,9417 @@
+@@ -0,0 +1,9427 @@
 +/*
 + * nv2a_vk.c -- a Vulkan 1.3 renderer for the pushbuffer executor.
 + *
@@ -9304,6 +9304,13 @@ index 0000000..ce3224c
 +static volatile uint32_t s_sq_prog, s_sq_prog2;   /* the HUD program, and a title's second one */
 +static volatile float    s_sq_k;
 +static volatile int      s_sq_edges = 1;
++/* split screen: draws past 0..640 squashed too, one covering a whole half not */
++static volatile int      s_sq_halves;
++
++void nv2a_vk_set_hud_squash_halves(int on)
++{
++    s_sq_halves = on != 0;
++}
 +static int   s_sq_on;                   /* this draw: squash attribute 0's x */
 +static float s_sq_a, s_sq_kd;           /* this draw's anchor and k */
 +
@@ -9372,9 +9379,12 @@ index 0000000..ce3224c
 +        if (x < x0) x0 = x;
 +        if (x > x1) x1 = x;
 +    }
-+    if (x0 < -1.0f || x1 > 641.0f || x1 - x0 > (s_sq_edges ? 384.0f : 630.0f))
++    if (x0 < (s_sq_halves ? -320.0f : -1.0f) || x1 > (s_sq_halves ? 960.0f : 641.0f) ||
++        x1 - x0 > (s_sq_edges ? 384.0f : 630.0f))
 +        return 0;                        /* full-screen passes and the like stay (centre only: all
 +                                          * 2D moves together, so only full-width draws must stay) */
++    if (s_sq_halves && ((x0 < 2.0f && x1 > 318.0f && x1 < 322.0f) || (x0 > 318.0f && x0 < 322.0f && x1 > 638.0f)))
++        return 0;                        /* a player's whole half */
 +    {
 +        /* by the box's centre: the left quarter -> the left edge (the SPECIAL
 +         * bar, 39..199, centre 119), the right quarter -> the right edge, else
@@ -13655,10 +13665,10 @@ index 0000000..ce3224c
 +}
 diff --git a/src/nv2a_vk/nv2a_vk.h b/src/nv2a_vk/nv2a_vk.h
 new file mode 100644
-index 0000000..8ee00c9
+index 0000000..9de81cd
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.h
-@@ -0,0 +1,232 @@
+@@ -0,0 +1,234 @@
 +/* nv2a_vk.h -- Vulkan renderer for the pushbuffer executor (see nv2a_vk.c). */
 +#ifndef NV2A_VK_H
 +#define NV2A_VK_H
@@ -13748,6 +13758,8 @@ index 0000000..8ee00c9
 + * with its HUD program (menus over gameplay, name entry), kept together; then
 + * any draw narrower than the full width is squashed (panels with their text). */
 +void nv2a_vk_set_hud_squash_edges(int on);
++/* split screen: draws past 0..640 squashed too, one covering a whole half not */
++void nv2a_vk_set_hud_squash_halves(int on);
 +/* Display gamma (THPS 2X v1.2.2): the title's
 + * gamma ramp (Xbox D3D SetGammaRamp -> the DAC palette; the port passes the
 + * three 256-entry tables, as the NV2A registers are plain memory here - a
@@ -32170,7 +32182,7 @@ index 0000000..075cac9
 + *
 + * The shader has three passes, chained together as follows:
 + *
-+ *                           |input|------------------·
++ *                           |input|------------------ï¿½
 + *                              v                     |
 + *                    [ SMAA*EdgeDetection ]          |
 + *                              v                     |
@@ -32180,7 +32192,7 @@ index 0000000..075cac9
 + *                              v                     |
 + *                          |blendTex|                |
 + *                              v                     |
-+ *                [ SMAANeighborhoodBlending ] <------·
++ *                [ SMAANeighborhoodBlending ] <------ï¿½
 + *                              v
 + *                           |output|
 + *
