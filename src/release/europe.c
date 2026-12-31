@@ -9,6 +9,12 @@ const char ssx3_release_name[] = "SSX 3 (Europe)";
 const uint32_t ssx3_entry_va = 0x00181AD2u;
 const uint32_t ssx3_d3d_device = 0x0024B0D8u;
 
+/* D3D KickOff's hand-over to the GPU, without its PFB flush wait */
+void sub_00234A10(void) { ssx3_kickoff_nowait(); }
+const uint32_t ssx3_kick_mirror = 0x0024ABE0u, ssx3_kick_pending = 0x0024AC30u, ssx3_kick_ret = 0x00234A79u;
+extern void sub_0022FE30(void);
+void (*const ssx3_kick_wait)(void) = sub_0022FE30;
+
 /* D3D BlockOnTime */
 extern void sub_00234BE0_gen(void);
 void sub_00234BE0(void) { ssx3_block_on_time(); sub_00234BE0_gen(); }

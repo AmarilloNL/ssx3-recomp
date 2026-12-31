@@ -286,6 +286,64 @@ static void ssx3_fence_wait(uint32_t fence)
 }
 
 static void ssx3_lightning_tick(void);
+
+/* D3D KickOff's hand-over to the GPU (Europe sub_00234A10), as generated, less its PFB flush and the
+ * spin waiting for it */
+extern SSX3_TLS uint32_t g_ecx, g_edx, g_esi, g_eflags, g_ebp, g_seh_ebp;
+void ssx3_kickoff_nowait(void)
+{
+    const uint32_t ebp = g_seh_ebp;
+    uint32_t dev, flags;
+
+    g_esp -= 4;                       /* push esi */
+    SSX3_MEM32(g_esp) = g_esi;
+    dev = g_esi = g_ecx;
+    flags = SSX3_MEM32(dev + 8);
+    g_eax = flags;
+    g_edx = (flags & 4u) ? SSX3_MEM32(dev + 0x76C) : SSX3_MEM32(dev);
+    if (!(flags & 0x2000u)) {
+        g_edx &= 0x0FFFFFFFu;
+        g_ecx = SSX3_MEM32(dev + 0x1C10);
+        SSX3_MEM32(g_ecx + 0x40) = g_edx;             /* PUT */
+        g_eax = SSX3_MEM32(ssx3_kick_pending);
+        if (g_eax) {
+            do {
+                g_ebp = ebp;
+                g_seh_ebp = ebp;
+                g_esp -= 4;
+                SSX3_MEM32(g_esp) = ssx3_kick_ret;
+                ssx3_kick_wait();
+                if (g_eax && *(volatile int32_t *)&g_xbox_guest_cpu_preempt)
+                    xbox_GuestCpuPreempt(ssx3_kick_ret + 2u);
+            } while (g_eax);
+            {   /* or dword [esi+8], 0x2000, and its flags */
+                uint32_t r = SSX3_MEM32(g_esi + 8) | 0x2000u, p = r & 0xFFu;
+                SSX3_MEM32(g_esi + 8) = r;
+                p ^= p >> 4; p ^= p >> 2; p ^= p >> 1;
+                g_eflags = (g_eflags & ~0x8C5u) | ((~p & 1u) ? 0x4u : 0u) | (r == 0 ? 0x40u : 0u) |
+                           ((r & 0x80000000u) ? 0x80u : 0u);
+            }
+        }
+    } else {
+        g_eax = SSX3_MEM32(dev) & 0x0FFFFFFFu;
+        g_ecx = ssx3_kick_mirror;
+        SSX3_MEM32(dev + 0x1C10) = g_ecx;
+        SSX3_MEM32(g_ecx + 0x40) = g_eax;
+        g_edx = SSX3_MEM32(dev + 0x1C10);
+        SSX3_MEM32(g_edx + 0x44) = g_eax;
+        g_eax = SSX3_MEM32(dev + 0x2C) - 2u;
+        g_ecx = SSX3_MEM32(dev + 0x30);
+        SSX3_MEM32(g_ecx) = g_eax;
+        g_edx = SSX3_MEM32(dev + 0x2468);
+        SSX3_MEM32(dev + 0x1DD4) = g_edx;
+    }
+    g_esi = SSX3_MEM32(g_esp);        /* pop esi */
+    g_esp += 4;
+    g_ebp = ebp;
+    g_seh_ebp = ebp;
+    g_esp += 4;                       /* ret */
+}
+
 void ssx3_block_on_time(void)
 {
     ssx3_sync_gpu_semaphore();

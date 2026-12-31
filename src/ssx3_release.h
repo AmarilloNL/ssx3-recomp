@@ -15,6 +15,11 @@ extern const uint32_t ssx3_d3d_device;   /* D3D's global device pointer (a guest
 
 /* The hooks' bodies (src/recomp_manual.c), called from the release file's sub_XXXXXXXX shims. */
 void ssx3_block_on_time(void);           /* D3D BlockOnTime(fence, flags), before it runs */
+/* D3D KickOff's hand-over to the GPU without the PFB flush wait (the release file's sub_ is this): the
+ * put mirror block, the pending-wait word, the return address after the wait's call, the wait */
+void ssx3_kickoff_nowait(void);
+extern const uint32_t ssx3_kick_mirror, ssx3_kick_pending, ssx3_kick_ret;
+extern void (*const ssx3_kick_wait)(void);
 extern void (*const ssx3_d3d_kickoff)(void);   /* D3D: a fence at the pushbuffer's end, and off to the GPU (argument 0) */
 void ssx3_movie_present(void);           /* the movie player's present, at its entry */
 void ssx3_half_rate(void);               /* after the race update that sets the 30 fps lock */
