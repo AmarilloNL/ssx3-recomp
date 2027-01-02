@@ -36,6 +36,7 @@ extern volatile long g_ssx3_movie_frames;   // recomp_manual.c
 extern volatile long g_ssx3_race_frames;    // recomp_manual.c
 extern volatile uint32_t g_ssx3_players;    // recomp_manual.c
 extern volatile long g_ssx3_hud2d_moves;    // recomp_manual.c
+extern volatile long g_ssx3_hud2d_draws;    // recomp_manual.c
 void ssx3_screen_view(int race);
 double xbox_video_aspect(void);
 extern volatile long g_ssx3_snap_req;       // main.c: SSX3_SNAP=1, F9 saves the game's memory
@@ -1202,6 +1203,14 @@ void OverlayDraw(void *cmd, void *view, uint32_t width, uint32_t height) {
     flips_since_move = moves != moves_seen ? 0 : flips_since_move + (flips_since_move < 1000);
     moves_seen = moves;
     nv2a_vk_set_hud_squash_halves(race && wider && g_ssx3_players >= 2 && flips_since_move <= 8);
+    // A race frame without the race HUD (under 8 of its draws a flip for 8 flips; a race draws about 50):
+    // the menus after the race, laid out past 0..640 (the selection bar -56..240), pressed whole
+    static long draws_seen;
+    static int flips_since_draw = 1000;
+    long draws = g_ssx3_hud2d_draws;
+    flips_since_draw = draws - draws_seen >= 8 ? 0 : flips_since_draw + (flips_since_draw < 1000);
+    draws_seen = draws;
+    nv2a_vk_set_hud_squash_all(race && wider && flips_since_draw > 8);
     if (!g_ready) return;
     SaveWindowRect();
     PollChord();

@@ -531,7 +531,7 @@ void ssx3_race_update_enter(void)
 
 /* Split screen wider than 16:9: each player's race HUD moved toward their own screen edge, where its
  * items reach the 2D renderer's quad and text methods. */
-volatile long g_ssx3_hud2d_moves;
+volatile long g_ssx3_hud2d_moves, g_ssx3_hud2d_draws;   /* items moved, race HUD draws (a race frame) */
 static int s_h2_depth;
 static uint32_t s_h2_p, s_h2_n, s_h2_ra;
 static float s_h2_s, s_h2_x[64];
@@ -611,12 +611,13 @@ void ssx3_hud2d_enter(int kind)
     int own, half;
     if (s_h2_depth++ > 0)                              /* text draws its letters as quads */
         return;
+    own = ssx3_hud2d_own();
+    g_ssx3_hud2d_draws += own;
     if (g_ssx3_players < 2 || g_ssx3_settings.widescreen != 2)
         return;
     k = xbox_video_aspect() * 9.0 / 16.0;
     if (k < 1.001)
         return;
-    own = ssx3_hud2d_own();
     d = (float)(160.0 * (k - 1.0));
     if (kind == 1) {                                   /* text (font, x, y, ...) */
         if (!own)
