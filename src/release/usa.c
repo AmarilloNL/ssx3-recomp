@@ -63,7 +63,10 @@ void sub_001C3220(void) { ssx3_hud2d_enter(1); sub_001C3220_gen(); ssx3_hud2d_ex
 const uint32_t ssx3_hud_code[2] = { 0x000A8FC0u, 0x000B3010u };
 const uint32_t ssx3_hud_shared[2][2] = { { 0x000A9420u, 0x000A96F7u }, { 0x000AB530u, 0x000ABB4Cu } };
 const uint32_t ssx3_hud_bar_ret = 0x000B2604u;
-const uint32_t ssx3_hud_text_items[2] = { 0x000AA240u, 0x000AA760u };
+const uint32_t ssx3_hud_text_items[2][2] = { { 0x000AA240u, 0x000AA760u }, { 0x000AAA10u, 0x000AAC90u } };
+const uint32_t ssx3_hud_places[6] = { 0x000A940Cu, 0x000A995Au, 0x000AE692u, 0x000AE80Bu, 0x000B2BD7u, 0x000B2D89u };
+const uint32_t ssx3_hud_combo[5] = { 0x000A98CAu, 0x000A9AB5u, 0x000B0E48u, 0x000B113Cu, 0x000B17C7u };
+const uint32_t ssx3_hud_recover[6] = { 0x000B04A5u, 0x000AD7FFu, 0x000AD9FAu, 0x000ADBBCu, 0x000ADD62u, 0x000ADE6Fu };
 
 extern void sub_000CBD70_gen(void);
 void sub_000CBD70(void) { sub_000CBD70_gen(); ssx3_race_running(); }   /* Europe sub_000CBB10 (the same call in the race update) */

@@ -68,7 +68,8 @@ extern volatile uint32_t g_ssx3_players;
 void ssx3_hud2d_enter(int kind);
 void ssx3_hud2d_exit(void);
 extern volatile long g_ssx3_hud2d_moves;
-extern const uint32_t ssx3_hud_code[2], ssx3_hud_shared[2][2], ssx3_hud_bar_ret, ssx3_hud_text_items[2];
+extern const uint32_t ssx3_hud_code[2], ssx3_hud_shared[2][2], ssx3_hud_bar_ret, ssx3_hud_text_items[2][2];
+extern const uint32_t ssx3_hud_places[6], ssx3_hud_combo[5], ssx3_hud_recover[6];
 void ssx3_race_running(void);           /* after the race update's check (al: 1 the race runs) */
 /* The 3D view's screen mode, around the game's: wider than 16:9, its horizontal factor follows the aspect. */
 void ssx3_screen_mode_enter(void);
