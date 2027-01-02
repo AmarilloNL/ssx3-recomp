@@ -564,6 +564,13 @@ static int ssx3_hud2d_own(void)
     return first && first != ssx3_hud_bar_ret;
 }
 
+/* items the HUD centres itself: trick names, combo, the FINISH! banner and time */
+static int ssx3_hud2d_centred(void)
+{
+    return ssx3_stack_has(ssx3_hud_text_items[0][0], ssx3_hud_text_items[0][1]) ||
+           ssx3_stack_has(ssx3_hud_text_items[1][0], ssx3_hud_text_items[1][1]);
+}
+
 /* player 1's left, player 2's right (mirrored about x = 320), by how far out the item sits */
 static float ssx3_hud2d_shift(float x0, float x1, float d)
 {
@@ -588,7 +595,7 @@ void ssx3_hud2d_enter(int kind)
     d = (float)(160.0 * (k - 1.0));
     if (kind == 1) {                                   /* text (font, x, y, ...) */
         memcpy(&x, (void *)((uintptr_t)g_xbox_mem_offset + g_esp + 8u), 4);
-        if (ssx3_stack_has(ssx3_hud_text_items[0], ssx3_hud_text_items[1]))
+        if (ssx3_hud2d_centred())
             x += x < 320.0f ? -d : d;                  /* centred text: the middle of the half */
         else
             x += ssx3_hud2d_shift(x, x, d);
@@ -605,7 +612,7 @@ void ssx3_hud2d_enter(int kind)
         }
         if (!(x0 > -1.0f && x1 < 641.0f) || x1 - x0 >= 300.0f)
             return;                                    /* a player's whole half: stays */
-        s_h2_s = ssx3_hud2d_shift(x0, x1, d);
+        s_h2_s = ssx3_hud2d_centred() ? (x0 < 320.0f ? -d : d) : ssx3_hud2d_shift(x0, x1, d);
         for (i = 0; i < n; i++) {
             uint8_t *v = (uint8_t *)((uintptr_t)g_xbox_mem_offset + p + 32u + 48u * i);
             memcpy(&x, v, 4);

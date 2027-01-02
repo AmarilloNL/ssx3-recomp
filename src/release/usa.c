@@ -63,7 +63,7 @@ void sub_001C3220(void) { ssx3_hud2d_enter(1); sub_001C3220_gen(); ssx3_hud2d_ex
 const uint32_t ssx3_hud_code[2] = { 0x000A8FC0u, 0x000B3010u };
 const uint32_t ssx3_hud_shared[2][2] = { { 0x000A9420u, 0x000A96F7u }, { 0x000AB530u, 0x000ABB4Cu } };
 const uint32_t ssx3_hud_bar_ret = 0x000B2604u;
-const uint32_t ssx3_hud_text_items[2] = { 0x000AA240u, 0x000AA760u };
+const uint32_t ssx3_hud_text_items[2][2] = { { 0x000AA240u, 0x000AA760u }, { 0x000AAA10u, 0x000AAC90u } };
 
 extern void sub_000CBD70_gen(void);
 void sub_000CBD70(void) { sub_000CBD70_gen(); ssx3_race_running(); }   /* Europe sub_000CBB10 (the same call in the race update) */

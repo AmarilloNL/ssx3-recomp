@@ -24,7 +24,7 @@ void sub_001F0760(void) { ssx3_hud2d_enter(1); sub_001F0760_gen(); ssx3_hud2d_ex
 const uint32_t ssx3_hud_code[2] = { 0x000A9000u, 0x000B3050u };
 const uint32_t ssx3_hud_shared[2][2] = { { 0x000A9460u, 0x000A9737u }, { 0x000AB570u, 0x000ABB8Cu } };
 const uint32_t ssx3_hud_bar_ret = 0x000B2644u;
-const uint32_t ssx3_hud_text_items[2] = { 0x000AA280u, 0x000AA7A0u };
+const uint32_t ssx3_hud_text_items[2][2] = { { 0x000AA280u, 0x000AA7A0u }, { 0x000AAA50u, 0x000AACD0u } };
 
 /* D3D BlockOnTime */
 extern void sub_00234BE0_gen(void);
