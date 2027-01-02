@@ -25,6 +25,11 @@ const uint32_t ssx3_hud_code[2] = { 0x000A9000u, 0x000B3050u };
 const uint32_t ssx3_hud_shared[2][2] = { { 0x000A9460u, 0x000A9737u }, { 0x000AB570u, 0x000ABB8Cu } };
 const uint32_t ssx3_hud_bar_ret = 0x000B2644u;
 const uint32_t ssx3_hud_text_items[2][2] = { { 0x000AA280u, 0x000AA7A0u }, { 0x000AAA50u, 0x000AACD0u } };
+/* the race HUD's calls: the places (by the middle); the combo (its text -- the score too --, the points to the
+ * score, its icons, the points from the trick's name); the recovery prompt (picture, button, bar, fill) */
+const uint32_t ssx3_hud_places[6] = { 0x000A944Cu, 0x000A999Au, 0x000AE6D2u, 0x000AE84Bu, 0x000B2C17u, 0x000B2DC9u };
+const uint32_t ssx3_hud_combo[5] = { 0x000A990Au, 0x000A9AF5u, 0x000B0E88u, 0x000B117Cu, 0x000B1807u };
+const uint32_t ssx3_hud_recover[6] = { 0x000B04E5u, 0x000AD83Fu, 0x000ADA3Au, 0x000ADBFCu, 0x000ADDA2u, 0x000ADEAFu };
 
 /* D3D BlockOnTime */
 extern void sub_00234BE0_gen(void);

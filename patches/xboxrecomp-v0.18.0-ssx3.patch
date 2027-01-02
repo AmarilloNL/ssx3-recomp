@@ -4232,7 +4232,7 @@ index 0000000..46efe4f
 +endif()
 diff --git a/src/nv2a_vk/nv2a_vk.c b/src/nv2a_vk/nv2a_vk.c
 new file mode 100644
-index 0000000..771dcb4
+index 0000000..ad1c08b
 --- /dev/null
 +++ b/src/nv2a_vk/nv2a_vk.c
 @@ -0,0 +1,9427 @@
@@ -9379,7 +9379,7 @@ index 0000000..771dcb4
 +        if (x < x0) x0 = x;
 +        if (x > x1) x1 = x;
 +    }
-+    if (x0 < (s_sq_halves ? -320.0f : -1.0f) || x1 > (s_sq_halves ? 960.0f : 641.0f) ||
++    if (x0 < (s_sq_halves ? 320.0f - 480.0f * k : -1.0f) || x1 > (s_sq_halves ? 320.0f + 480.0f * k : 641.0f) ||
 +        x1 - x0 > (s_sq_edges ? 384.0f : 630.0f))
 +        return 0;                        /* full-screen passes and the like stay (centre only: all
 +                                          * 2D moves together, so only full-width draws must stay) */

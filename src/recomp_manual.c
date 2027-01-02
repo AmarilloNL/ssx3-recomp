@@ -533,8 +533,8 @@ void ssx3_race_update_enter(void)
  * items reach the 2D renderer's quad and text methods. */
 volatile long g_ssx3_hud2d_moves;
 static int s_h2_depth;
-static uint32_t s_h2_p, s_h2_n;
-static float s_h2_s;
+static uint32_t s_h2_p, s_h2_n, s_h2_ra;
+static float s_h2_s, s_h2_x[64];
 
 static int ssx3_stack_has(uint32_t lo, uint32_t hi)
 {
@@ -547,7 +547,7 @@ static int ssx3_stack_has(uint32_t lo, uint32_t hi)
     return 0;
 }
 
-/* a race HUD draw, not one of its shared items (timer, song title, progress bar) */
+/* a race HUD draw, not one of its shared items (timer, song title, progress bar); s_h2_ra: its call */
 static int ssx3_hud2d_own(void)
 {
     uint32_t i, first = 0;
@@ -561,6 +561,7 @@ static int ssx3_hud2d_own(void)
                 return 0;
         }
     }
+    s_h2_ra = first;
     return first && first != ssx3_hud_bar_ret;
 }
 
@@ -571,57 +572,89 @@ static int ssx3_hud2d_centred(void)
            ssx3_stack_has(ssx3_hud_text_items[1][0], ssx3_hud_text_items[1][1]);
 }
 
-/* player 1's left, player 2's right (mirrored about x = 320), by how far out the item sits */
-static float ssx3_hud2d_shift(float x0, float x1, float d)
+static int ssx3_hud2d_is(const uint32_t *calls, int n)
 {
-    int p1 = x0 < 320.0f;
-    float a = p1 ? x0 : 640.0f - x1;
-    float m = a < 107.0f ? 3.0f : a > 213.0f ? 0.0f : 1.0f;
-    return (p1 ? -d : d) * m;
+    int i;
+    for (i = 0; i < n; i++)
+        if (s_h2_ra == calls[i])
+            return i + 1;
+    return 0;
+}
+
+/* player 1's left, player 2's right (mirrored about x = 320; d = 160 (k - 1), the middle of the half):
+ * the player's HUD 3d as one block, kept at its 21:9 place on the screen when wider; the places stay;
+ * the combo and the recovery prompt d; the points flying from the combo to the score in between */
+static float ssx3_hud2d_shift(float x0, float y0, float y1, double k)
+{
+    const double k0 = 1.34375;                         /* 21:9 */
+    double m = x0 < 320.0f ? -1.0 : 1.0, e = x0 < 320.0f ? 0.0 : 640.0, c = m * 160.0 * (k - 1.0), b, t;
+    int i;
+    if (ssx3_hud2d_is(ssx3_hud_places, 6) && y1 < 100.0f && x0 > 200.0f && x0 < 440.0f)
+        return 0.0f;                                   /* (their call also draws the SUPER/UBER glows) */
+    b = k <= k0 ? 3.0 * c : (e + 3.0 * m * 160.0 * (k0 - 1.0) - 320.0) * (k / k0) + 320.0 - e;
+    if (ssx3_hud2d_is(ssx3_hud_recover, 6))
+        return (float)c;
+    i = ssx3_hud2d_is(ssx3_hud_combo, 5);
+    if (!i)
+        return (float)b;
+    t = i == 1 ? (y0 >= 40.0f) : i == 2 ? (y0 - 20.0) / 70.0 : 1.0;   /* 1: the score too, at y 20 */
+    t = t < 0.0 ? 0.0 : t > 1.0 ? 1.0 : t;
+    return (float)(b + (c - b) * t);
 }
 
 void ssx3_hud2d_enter(int kind)
 {
     extern double xbox_video_aspect(void);
     double k;
-    float d, x;
+    float d, x, y, x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+    uint32_t n, p, i;
+    int own, half;
     if (s_h2_depth++ > 0)                              /* text draws its letters as quads */
         return;
     if (g_ssx3_players < 2 || g_ssx3_settings.widescreen != 2)
         return;
     k = xbox_video_aspect() * 9.0 / 16.0;
-    if (k < 1.001 || !ssx3_hud2d_own())
+    if (k < 1.001)
         return;
+    own = ssx3_hud2d_own();
     d = (float)(160.0 * (k - 1.0));
     if (kind == 1) {                                   /* text (font, x, y, ...) */
-        memcpy(&x, (void *)((uintptr_t)g_xbox_mem_offset + g_esp + 8u), 4);
-        if (ssx3_hud2d_centred())
-            x += x < 320.0f ? -d : d;                  /* centred text: the middle of the half */
-        else
-            x += ssx3_hud2d_shift(x, x, d);
-        memcpy((void *)((uintptr_t)g_xbox_mem_offset + g_esp + 8u), &x, 4);
-    } else {                                           /* quad (n, verts: 48 bytes, x at +32) */
-        uint32_t n = SSX3_MEM32(g_esp + 4u), p = SSX3_MEM32(g_esp + 8u), i;
-        float x0 = 1e30f, x1 = -1e30f;
-        if (!p || n == 0 || n > 64)
+        if (!own)
             return;
-        for (i = 0; i < n; i++) {
-            memcpy(&x, (void *)((uintptr_t)g_xbox_mem_offset + p + 32u + 48u * i), 4);
-            if (x < x0) x0 = x;
-            if (x > x1) x1 = x;
-        }
-        if (!(x0 > -1.0f && x1 < 641.0f) || x1 - x0 >= 300.0f)
-            return;                                    /* a player's whole half: stays */
-        s_h2_s = ssx3_hud2d_centred() ? (x0 < 320.0f ? -d : d) : ssx3_hud2d_shift(x0, x1, d);
-        for (i = 0; i < n; i++) {
-            uint8_t *v = (uint8_t *)((uintptr_t)g_xbox_mem_offset + p + 32u + 48u * i);
-            memcpy(&x, v, 4);
-            x += s_h2_s;
-            memcpy(v, &x, 4);
-        }
-        s_h2_p = p;
-        s_h2_n = n;
+        memcpy(&x, (void *)((uintptr_t)g_xbox_mem_offset + g_esp + 8u), 4);
+        memcpy(&y, (void *)((uintptr_t)g_xbox_mem_offset + g_esp + 12u), 4);
+        x += ssx3_hud2d_centred() ? (x < 320.0f ? -d : d) : ssx3_hud2d_shift(x, y, y, k);
+        memcpy((void *)((uintptr_t)g_xbox_mem_offset + g_esp + 8u), &x, 4);
+        g_ssx3_hud2d_moves++;
+        return;
     }
+    n = SSX3_MEM32(g_esp + 4u);                        /* quad (n, verts: 48 bytes, x y at +32) */
+    p = SSX3_MEM32(g_esp + 8u);
+    if (!p || n == 0 || n > 64)
+        return;
+    for (i = 0; i < n; i++) {
+        memcpy(&x, (void *)((uintptr_t)g_xbox_mem_offset + p + 32u + 48u * i), 4);
+        memcpy(&y, (void *)((uintptr_t)g_xbox_mem_offset + p + 36u + 48u * i), 4);
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+    }
+    /* a player's whole half, the whole height (the shade after the finish, not the HUD's): to the edge */
+    half = x0 > -1.0f && x1 < 641.0f && (x1 < 321.0f || x0 > 319.0f) && x1 - x0 > 319.0f && y0 < 1.0f && y1 > 479.0f;
+    if (!half && (!own || !(x0 > -320.0f && x1 < 960.0f) || x1 - x0 >= 300.0f))
+        return;
+    if (!half)
+        s_h2_s = ssx3_hud2d_centred() ? (x0 < 320.0f ? -d : d) : ssx3_hud2d_shift(x0, y0, y1, k);
+    for (i = 0; i < n; i++) {
+        uint8_t *v = (uint8_t *)((uintptr_t)g_xbox_mem_offset + p + 32u + 48u * i);
+        memcpy(&x, v, 4);
+        s_h2_x[i] = x;
+        x = half ? (float)(320.0 + (x - 320.0) * k) : x + s_h2_s;
+        memcpy(v, &x, 4);
+    }
+    s_h2_p = p;
+    s_h2_n = n;
     g_ssx3_hud2d_moves++;
 }
 
@@ -629,17 +662,12 @@ void ssx3_hud2d_enter(int kind)
 void ssx3_hud2d_exit(void)
 {
     uint32_t i;
-    float x;
     if (s_h2_depth > 0 && --s_h2_depth > 0)
         return;
     if (!s_h2_p)
         return;
-    for (i = 0; i < s_h2_n; i++) {
-        uint8_t *v = (uint8_t *)((uintptr_t)g_xbox_mem_offset + s_h2_p + 32u + 48u * i);
-        memcpy(&x, v, 4);
-        x -= s_h2_s;
-        memcpy(v, &x, 4);
-    }
+    for (i = 0; i < s_h2_n; i++)
+        memcpy((void *)((uintptr_t)g_xbox_mem_offset + s_h2_p + 32u + 48u * i), &s_h2_x[i], 4);
     s_h2_p = 0;
 }
 
